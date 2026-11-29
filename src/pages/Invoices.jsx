@@ -23,6 +23,7 @@ import {
 import { generateInvoicePDFBlob } from "../lib/invoicePDFBlob";
 import { generateCreditNotePDFBlob } from "../lib/invoicePDFBlob";
 import JSZip from "jszip";
+import InvoiceGrid from "../components/InvoiceGrid";
 
 const STATUS_OPTS = ["unpaid", "partial", "paid"];
 
@@ -52,7 +53,17 @@ export default function Invoices() {
     attendance,
     billingRecipients,
     setBillingRecipients,
+    invoiceHolds,
+    setInvoiceHolds,
   } = useApp();
+  // "list" = invoices, "gaps" = the Not invoiced grid
+  const [view, setView] = useState(
+    () => localStorage.getItem("inv_view") || "list",
+  );
+  const switchView = (v) => {
+    setView(v);
+    localStorage.setItem("inv_view", v);
+  };
   const [search, setSearch] = useState("");
   const [statusF, setStatusF] = useState("all");
   const [monthF, setMonthF] = useState("all");
@@ -600,6 +611,42 @@ export default function Invoices() {
     </>
   );
 
+  // From the Not invoiced grid: open the generator for one route and month
+  const generateFor = (route, month, year) => {
+    if (billingRecipients.filter((r) => r.active).length === 0) {
+      toast.error(
+        "Add a billing recipient in Settings before generating invoices.",
+      );
+      return;
+    }
+    const defaultR =
+      billingRecipients.find((r) => r.isDefault && r.active) ||
+      billingRecipients.find((r) => r.active) ||
+      null;
+    const rid = defaultR?.id || "";
+    setGenRecipientId(rid);
+    setGenStartNum(nextInvoiceNum(rid));
+    setGenMonth(month);
+    setGenYear(year);
+    const { days, bandDays } = buildPreFill(month, year);
+    // Only this route — the others stay empty so nothing else is generated
+    setGenDays(days[route.id] ? { [route.id]: days[route.id] } : {});
+    setGenBandDays(
+      bandDays[route.id] ? { [route.id]: bandDays[route.id] } : {},
+    );
+    setGenNotes({});
+    setShowGen(true);
+  };
+
+  // From the grid: show that invoice in the list
+  const viewInvoice = (inv) => {
+    setSearch(inv.invoiceNumber);
+    setMonthF(inv.month);
+    setYearF(inv.year);
+    setStatusF("all");
+    switchView("list");
+  };
+
   return (
     <div className="flex flex-col h-full overflow-hidden">
       <PageHeader
@@ -639,381 +686,416 @@ export default function Invoices() {
         }
       />
 
-      <div className="page-body">
-        {/* Drop zone */}
-        {!preview && (
-          <>
-            <DropZone
-              onFiles={handleFiles}
-              label={
-                parsing
-                  ? "Parsing PDFs…"
-                  : "Drop invoice PDFs here to bulk import"
-              }
-              sublabel="Supports multiple files — drop all invoices for a month at once"
-            />
-            {parseErr && (
-              <div className="alert-danger text-sm text-red-700 dark:text-red-400">
-                {parseErr}
-              </div>
-            )}
-          </>
-        )}
-
-        {/* Preview table */}
-        {preview && (
-          <div className="card overflow-hidden border-blue-200 dark:border-blue-800">
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 sm:px-5 py-3 bg-blue-50 dark:bg-blue-900/20 border-b border-blue-100 dark:border-blue-800">
-              <div>
-                <p className="text-sm font-semibold text-blue-800 dark:text-blue-300">
-                  {preview.length} invoice{preview.length > 1 ? "s" : ""} parsed
-                  — review before importing
-                </p>
-                <p className="text-xs text-blue-600 dark:text-blue-400 mt-0.5">
-                  You can edit any field before confirming.
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <button
-                  className="btn-secondary text-xs"
-                  onClick={() => setPreview(null)}
-                >
-                  Cancel
-                </button>
-                <button className="btn-primary text-xs" onClick={confirmImport}>
-                  ✓ Import {preview.length} invoice
-                  {preview.length > 1 ? "s" : ""}
-                </button>
-              </div>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="min-w-full text-sm">
-                <thead>
-                  <tr className="thead-row">
-                    <th className="th">Invoice #</th>
-                    <th className="th">Route</th>
-                    <th className="th">PO</th>
-                    <th className="th">Period</th>
-                    <th className="th-r">Days</th>
-                    <th className="th-r">Unit price</th>
-                    <th className="th-r">Net</th>
-                    <th className="th-r">VAT</th>
-                    <th className="th-r">Total</th>
-                    <th className="th">Match</th>
-                    <th className="th"></th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-                  {preview.map((r) => {
-                    const match = findRoute(r.routeNumber);
-                    return (
-                      <tr
-                        key={r._id}
-                        className="hover:bg-gray-50 dark:hover:bg-gray-700/30"
-                      >
-                        <td className="td">
-                          <input
-                            className="input w-20 font-mono text-xs py-1"
-                            value={r.invoiceNumber}
-                            onChange={(e) =>
-                              updateRow(r._id, "invoiceNumber", e.target.value)
-                            }
-                          />
-                        </td>
-                        <td className="td">
-                          <span className="text-xs font-medium text-gray-900 dark:text-gray-100">
-                            {r.routeNumber}
-                          </span>{" "}
-                          <span className="text-xs text-gray-400 dark:text-gray-500">
-                            {r.routeName}
-                          </span>
-                        </td>
-                        <td className="td font-mono text-xs text-gray-400 dark:text-gray-500">
-                          {r.poNumber}
-                        </td>
-                        <td className="td text-xs">
-                          {MONTHS_SHORT[r.month]} {r.year}
-                        </td>
-                        <td className="td-r">
-                          <input
-                            className="input w-16 text-right text-xs py-1"
-                            type="number"
-                            value={r.daysWorked}
-                            onChange={(e) =>
-                              updateRow(r._id, "daysWorked", e.target.value)
-                            }
-                          />
-                        </td>
-                        <td className="td-r">
-                          <input
-                            className="input w-24 text-right text-xs py-1"
-                            type="number"
-                            step="0.01"
-                            value={r.unitPrice}
-                            onChange={(e) =>
-                              updateRow(r._id, "unitPrice", e.target.value)
-                            }
-                          />
-                        </td>
-                        <td className="td-r font-medium">{fmt(r.netTotal)}</td>
-                        <td className="td-r text-gray-400 dark:text-gray-500">
-                          {fmt(r.vat)}
-                        </td>
-                        <td className="td-r font-semibold">{fmt(r.total)}</td>
-                        <td className="td">
-                          {match ? (
-                            <span className="chip-green">✓ route found</span>
-                          ) : (
-                            <span className="chip-amber">new route</span>
-                          )}
-                        </td>
-                        <td className="td">
-                          <button
-                            className="text-gray-400 hover:text-red-500 text-xs"
-                            onClick={() =>
-                              setPreview((p) =>
-                                p.filter((x) => x._id !== r._id),
-                              )
-                            }
-                          >
-                            ✕
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* Filters */}
-        <div className="flex items-center gap-3 flex-wrap">
-          <input
-            className="input w-full sm:w-52"
-            placeholder="Search invoices…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <select
-            className="input flex-1 sm:flex-none sm:w-32"
-            value={statusF}
-            onChange={(e) => setStatusF(e.target.value)}
-          >
-            <option value="all">All statuses</option>
-            {STATUS_OPTS.map((s) => (
-              <option key={s} value={s}>
-                {s.charAt(0).toUpperCase() + s.slice(1)}
-              </option>
-            ))}
-          </select>
-          <select
-            className="input flex-1 sm:flex-none sm:w-36"
-            value={monthF}
-            onChange={(e) => setMonthF(e.target.value)}
-          >
-            <option value="all">All months</option>
-            {MONTHS.map((m, i) => (
-              <option key={i} value={i}>
-                {m}
-              </option>
-            ))}
-          </select>
-          <select
-            className="input w-28"
-            value={yearF}
-            onChange={(e) => {
-              setYearF(e.target.value);
-              localStorage.setItem("invoices_year", e.target.value);
-            }}
-          >
-            <option value="all">All years</option>
-            {YEARS.map((y) => (
-              <option key={y} value={y}>
-                {y}
-              </option>
-            ))}
-          </select>
-          <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={showCreditNotes}
-              onChange={(e) => setShowCreditNotes(e.target.checked)}
-              className="w-3.5 h-3.5 rounded"
-            />
-            Show credit notes
-          </label>
+      {/* Tabs */}
+      <div className="flex gap-1 px-4 sm:px-6 border-b border-gray-200 dark:border-gray-800 flex-shrink-0 overflow-x-auto">
+        {[
+          { key: "list", label: "Invoices" },
+          { key: "gaps", label: "Not invoiced" },
+        ].map((t) => (
           <button
-            className="btn-ghost text-xs text-purple-600 dark:text-purple-400"
-            onClick={() => openCreditNote(null)}
+            key={t.key}
+            onClick={() => switchView(t.key)}
+            className={`px-4 py-2.5 whitespace-nowrap text-sm border-b-2 -mb-px transition-colors ${
+              view === t.key
+                ? "border-blue-600 text-blue-700 dark:text-blue-400 font-medium"
+                : "border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
+            }`}
           >
-            + Standalone credit note
+            {t.label}
           </button>
-          {filtered.length > 0 && (
-            <span className="w-full sm:w-auto sm:ml-auto text-sm text-gray-500 dark:text-gray-400">
-              {filtered.length} ·{" "}
-              <span className="font-medium text-gray-900 dark:text-gray-100">
-                {fmt(totalF)}
-              </span>{" "}
-              ·{" "}
-              <span className="text-green-700 dark:text-green-400 font-medium">
-                {fmt(paidF)}
-              </span>{" "}
-              received
-            </span>
-          )}
+        ))}
+      </div>
+
+      {view === "gaps" ? (
+        <div className="page-body">
+          <InvoiceGrid onGenerate={generateFor} onViewInvoice={viewInvoice} />
         </div>
-
-        {/* Table */}
-        {filtered.length === 0 ? (
-          <EmptyState
-            icon="🧾"
-            title="No invoices found"
-            description="Drop your invoice PDFs above to bulk import, or add one manually."
-          />
-        ) : (
-          <>
-            {/* Phones: one card per invoice */}
-            <div className="md:hidden space-y-2">
-              {filtered.map((inv) => (
-                <div key={inv.id} className="card p-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <p className="font-mono font-semibold text-gray-900 dark:text-gray-100">
-                          #{inv.invoiceNumber}
-                        </p>
-                        {renderTags(inv)}
-                      </div>
-                      <p className="text-sm text-gray-700 dark:text-gray-300">
-                        Route {cleanNum(inv.routeNumber)} · {inv.routeName}
-                      </p>
-                      <p className="muted">
-                        {MONTHS_SHORT[inv.month]} {inv.year}
-                        {inv.daysWorked ? ` · ${inv.daysWorked} days` : ""}
-                      </p>
-                    </div>
-                    <div className="text-right flex-shrink-0">
-                      <p className="text-base font-semibold text-gray-900 dark:text-gray-100">
-                        {fmt(inv.total)}
-                      </p>
-                      <div className="mt-1">
-                        <Badge type={inv.status} />
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs text-gray-500 dark:text-gray-400">
-                    <span>Net {fmt(inv.netTotal)}</span>
-                    <span>VAT {fmt(inv.vat)}</span>
-                    {inv.paidAmount > 0 && (
-                      <span className="text-green-700 dark:text-green-400 font-medium">
-                        Received {fmt(inv.paidAmount)}
-                      </span>
-                    )}
-                  </div>
-                  {inv.revisionNote && (
-                    <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
-                      {inv.revisionNote}
-                    </p>
-                  )}
-                  {inv.notes && (
-                    <p className="text-xs text-amber-600 dark:text-amber-400 italic mt-1">
-                      {inv.notes}
-                    </p>
-                  )}
-                  <div className="flex gap-1 flex-wrap mt-2 -ml-2">
-                    {renderActions(inv)}
-                  </div>
+      ) : (
+        <div className="page-body">
+          {/* Drop zone */}
+          {!preview && (
+            <>
+              <DropZone
+                onFiles={handleFiles}
+                label={
+                  parsing
+                    ? "Parsing PDFs…"
+                    : "Drop invoice PDFs here to bulk import"
+                }
+                sublabel="Supports multiple files — drop all invoices for a month at once"
+              />
+              {parseErr && (
+                <div className="alert-danger text-sm text-red-700 dark:text-red-400">
+                  {parseErr}
                 </div>
-              ))}
-            </div>
+              )}
+            </>
+          )}
 
-            {/* Tablets and desktop: table */}
-            <div className="hidden md:block card overflow-hidden">
+          {/* Preview table */}
+          {preview && (
+            <div className="card overflow-hidden border-blue-200 dark:border-blue-800">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 sm:px-5 py-3 bg-blue-50 dark:bg-blue-900/20 border-b border-blue-100 dark:border-blue-800">
+                <div>
+                  <p className="text-sm font-semibold text-blue-800 dark:text-blue-300">
+                    {preview.length} invoice{preview.length > 1 ? "s" : ""}{" "}
+                    parsed — review before importing
+                  </p>
+                  <p className="text-xs text-blue-600 dark:text-blue-400 mt-0.5">
+                    You can edit any field before confirming.
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    className="btn-secondary text-xs"
+                    onClick={() => setPreview(null)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    className="btn-primary text-xs"
+                    onClick={confirmImport}
+                  >
+                    ✓ Import {preview.length} invoice
+                    {preview.length > 1 ? "s" : ""}
+                  </button>
+                </div>
+              </div>
               <div className="overflow-x-auto">
-                <table className="min-w-full">
+                <table className="min-w-full text-sm">
                   <thead>
                     <tr className="thead-row">
                       <th className="th">Invoice #</th>
                       <th className="th">Route</th>
+                      <th className="th">PO</th>
                       <th className="th">Period</th>
                       <th className="th-r">Days</th>
+                      <th className="th-r">Unit price</th>
                       <th className="th-r">Net</th>
                       <th className="th-r">VAT</th>
                       <th className="th-r">Total</th>
-                      <th className="th-r">Received</th>
-                      <th className="th">Status</th>
+                      <th className="th">Match</th>
                       <th className="th"></th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-                    {filtered.map((inv) => (
-                      <tr key={inv.id} className="tr">
-                        <td className="td">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <p className="font-mono font-semibold text-gray-900 dark:text-gray-100">
-                              #{inv.invoiceNumber}
-                            </p>
-                            {renderTags(inv)}
-                          </div>
-                          {inv.poNumber && (
-                            <p className="font-mono text-xs text-gray-400 dark:text-gray-500">
-                              {inv.poNumber}
-                            </p>
-                          )}
-                          {inv.revisionNote && (
-                            <p className="text-xs text-amber-600 dark:text-amber-400 mt-0.5">
-                              {inv.revisionNote}
-                            </p>
-                          )}
-                        </td>
-                        <td className="td">
-                          <p className="text-sm text-gray-900 dark:text-gray-100">
-                            Route {cleanNum(inv.routeNumber)}
-                          </p>
-                          <p className="muted">{inv.routeName}</p>
-                          {inv.notes && (
-                            <p className="text-xs text-amber-600 dark:text-amber-400 italic mt-0.5">
-                              {inv.notes}
-                            </p>
-                          )}
-                        </td>
-                        <td className="td text-gray-600 dark:text-gray-400">
-                          {MONTHS_SHORT[inv.month]} {inv.year}
-                        </td>
-                        <td className="td-r text-gray-500 dark:text-gray-400">
-                          {inv.daysWorked || "—"}
-                        </td>
-                        <td className="td-r text-gray-600 dark:text-gray-400">
-                          {fmt(inv.netTotal)}
-                        </td>
-                        <td className="td-r text-gray-400 dark:text-gray-500 text-xs">
-                          {fmt(inv.vat)}
-                        </td>
-                        <td className="td-r font-semibold text-gray-900 dark:text-gray-100">
-                          {fmt(inv.total)}
-                        </td>
-                        <td className="td-r font-medium text-green-700 dark:text-green-400">
-                          {inv.paidAmount > 0 ? fmt(inv.paidAmount) : "—"}
-                        </td>
-                        <td className="td">
-                          <Badge type={inv.status} />
-                        </td>
-                        <td className="td">
-                          <div className="flex gap-1 flex-wrap">
-                            {renderActions(inv)}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                    {preview.map((r) => {
+                      const match = findRoute(r.routeNumber);
+                      return (
+                        <tr
+                          key={r._id}
+                          className="hover:bg-gray-50 dark:hover:bg-gray-700/30"
+                        >
+                          <td className="td">
+                            <input
+                              className="input w-20 font-mono text-xs py-1"
+                              value={r.invoiceNumber}
+                              onChange={(e) =>
+                                updateRow(
+                                  r._id,
+                                  "invoiceNumber",
+                                  e.target.value,
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="td">
+                            <span className="text-xs font-medium text-gray-900 dark:text-gray-100">
+                              {r.routeNumber}
+                            </span>{" "}
+                            <span className="text-xs text-gray-400 dark:text-gray-500">
+                              {r.routeName}
+                            </span>
+                          </td>
+                          <td className="td font-mono text-xs text-gray-400 dark:text-gray-500">
+                            {r.poNumber}
+                          </td>
+                          <td className="td text-xs">
+                            {MONTHS_SHORT[r.month]} {r.year}
+                          </td>
+                          <td className="td-r">
+                            <input
+                              className="input w-16 text-right text-xs py-1"
+                              type="number"
+                              value={r.daysWorked}
+                              onChange={(e) =>
+                                updateRow(r._id, "daysWorked", e.target.value)
+                              }
+                            />
+                          </td>
+                          <td className="td-r">
+                            <input
+                              className="input w-24 text-right text-xs py-1"
+                              type="number"
+                              step="0.01"
+                              value={r.unitPrice}
+                              onChange={(e) =>
+                                updateRow(r._id, "unitPrice", e.target.value)
+                              }
+                            />
+                          </td>
+                          <td className="td-r font-medium">
+                            {fmt(r.netTotal)}
+                          </td>
+                          <td className="td-r text-gray-400 dark:text-gray-500">
+                            {fmt(r.vat)}
+                          </td>
+                          <td className="td-r font-semibold">{fmt(r.total)}</td>
+                          <td className="td">
+                            {match ? (
+                              <span className="chip-green">✓ route found</span>
+                            ) : (
+                              <span className="chip-amber">new route</span>
+                            )}
+                          </td>
+                          <td className="td">
+                            <button
+                              className="text-gray-400 hover:text-red-500 text-xs"
+                              onClick={() =>
+                                setPreview((p) =>
+                                  p.filter((x) => x._id !== r._id),
+                                )
+                              }
+                            >
+                              ✕
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             </div>
-          </>
-        )}
-      </div>
+          )}
+
+          {/* Filters */}
+          <div className="flex items-center gap-3 flex-wrap">
+            <input
+              className="input w-full sm:w-52"
+              placeholder="Search invoices…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <select
+              className="input flex-1 sm:flex-none sm:w-32"
+              value={statusF}
+              onChange={(e) => setStatusF(e.target.value)}
+            >
+              <option value="all">All statuses</option>
+              {STATUS_OPTS.map((s) => (
+                <option key={s} value={s}>
+                  {s.charAt(0).toUpperCase() + s.slice(1)}
+                </option>
+              ))}
+            </select>
+            <select
+              className="input flex-1 sm:flex-none sm:w-36"
+              value={monthF}
+              onChange={(e) => setMonthF(e.target.value)}
+            >
+              <option value="all">All months</option>
+              {MONTHS.map((m, i) => (
+                <option key={i} value={i}>
+                  {m}
+                </option>
+              ))}
+            </select>
+            <select
+              className="input w-28"
+              value={yearF}
+              onChange={(e) => {
+                setYearF(e.target.value);
+                localStorage.setItem("invoices_year", e.target.value);
+              }}
+            >
+              <option value="all">All years</option>
+              {YEARS.map((y) => (
+                <option key={y} value={y}>
+                  {y}
+                </option>
+              ))}
+            </select>
+            <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showCreditNotes}
+                onChange={(e) => setShowCreditNotes(e.target.checked)}
+                className="w-3.5 h-3.5 rounded"
+              />
+              Show credit notes
+            </label>
+            <button
+              className="btn-ghost text-xs text-purple-600 dark:text-purple-400"
+              onClick={() => openCreditNote(null)}
+            >
+              + Standalone credit note
+            </button>
+            {filtered.length > 0 && (
+              <span className="w-full sm:w-auto sm:ml-auto text-sm text-gray-500 dark:text-gray-400">
+                {filtered.length} ·{" "}
+                <span className="font-medium text-gray-900 dark:text-gray-100">
+                  {fmt(totalF)}
+                </span>{" "}
+                ·{" "}
+                <span className="text-green-700 dark:text-green-400 font-medium">
+                  {fmt(paidF)}
+                </span>{" "}
+                received
+              </span>
+            )}
+          </div>
+
+          {/* Table */}
+          {filtered.length === 0 ? (
+            <EmptyState
+              icon="🧾"
+              title="No invoices found"
+              description="Drop your invoice PDFs above to bulk import, or add one manually."
+            />
+          ) : (
+            <>
+              {/* Phones: one card per invoice */}
+              <div className="md:hidden space-y-2">
+                {filtered.map((inv) => (
+                  <div key={inv.id} className="card p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="font-mono font-semibold text-gray-900 dark:text-gray-100">
+                            #{inv.invoiceNumber}
+                          </p>
+                          {renderTags(inv)}
+                        </div>
+                        <p className="text-sm text-gray-700 dark:text-gray-300">
+                          Route {cleanNum(inv.routeNumber)} · {inv.routeName}
+                        </p>
+                        <p className="muted">
+                          {MONTHS_SHORT[inv.month]} {inv.year}
+                          {inv.daysWorked ? ` · ${inv.daysWorked} days` : ""}
+                        </p>
+                      </div>
+                      <div className="text-right flex-shrink-0">
+                        <p className="text-base font-semibold text-gray-900 dark:text-gray-100">
+                          {fmt(inv.total)}
+                        </p>
+                        <div className="mt-1">
+                          <Badge type={inv.status} />
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs text-gray-500 dark:text-gray-400">
+                      <span>Net {fmt(inv.netTotal)}</span>
+                      <span>VAT {fmt(inv.vat)}</span>
+                      {inv.paidAmount > 0 && (
+                        <span className="text-green-700 dark:text-green-400 font-medium">
+                          Received {fmt(inv.paidAmount)}
+                        </span>
+                      )}
+                    </div>
+                    {inv.revisionNote && (
+                      <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
+                        {inv.revisionNote}
+                      </p>
+                    )}
+                    {inv.notes && (
+                      <p className="text-xs text-amber-600 dark:text-amber-400 italic mt-1">
+                        {inv.notes}
+                      </p>
+                    )}
+                    <div className="flex gap-1 flex-wrap mt-2 -ml-2">
+                      {renderActions(inv)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Tablets and desktop: table */}
+              <div className="hidden md:block card overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="min-w-full">
+                    <thead>
+                      <tr className="thead-row">
+                        <th className="th">Invoice #</th>
+                        <th className="th">Route</th>
+                        <th className="th">Period</th>
+                        <th className="th-r">Days</th>
+                        <th className="th-r">Net</th>
+                        <th className="th-r">VAT</th>
+                        <th className="th-r">Total</th>
+                        <th className="th-r">Received</th>
+                        <th className="th">Status</th>
+                        <th className="th"></th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+                      {filtered.map((inv) => (
+                        <tr key={inv.id} className="tr">
+                          <td className="td">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <p className="font-mono font-semibold text-gray-900 dark:text-gray-100">
+                                #{inv.invoiceNumber}
+                              </p>
+                              {renderTags(inv)}
+                            </div>
+                            {inv.poNumber && (
+                              <p className="font-mono text-xs text-gray-400 dark:text-gray-500">
+                                {inv.poNumber}
+                              </p>
+                            )}
+                            {inv.revisionNote && (
+                              <p className="text-xs text-amber-600 dark:text-amber-400 mt-0.5">
+                                {inv.revisionNote}
+                              </p>
+                            )}
+                          </td>
+                          <td className="td">
+                            <p className="text-sm text-gray-900 dark:text-gray-100">
+                              Route {cleanNum(inv.routeNumber)}
+                            </p>
+                            <p className="muted">{inv.routeName}</p>
+                            {inv.notes && (
+                              <p className="text-xs text-amber-600 dark:text-amber-400 italic mt-0.5">
+                                {inv.notes}
+                              </p>
+                            )}
+                          </td>
+                          <td className="td text-gray-600 dark:text-gray-400">
+                            {MONTHS_SHORT[inv.month]} {inv.year}
+                          </td>
+                          <td className="td-r text-gray-500 dark:text-gray-400">
+                            {inv.daysWorked || "—"}
+                          </td>
+                          <td className="td-r text-gray-600 dark:text-gray-400">
+                            {fmt(inv.netTotal)}
+                          </td>
+                          <td className="td-r text-gray-400 dark:text-gray-500 text-xs">
+                            {fmt(inv.vat)}
+                          </td>
+                          <td className="td-r font-semibold text-gray-900 dark:text-gray-100">
+                            {fmt(inv.total)}
+                          </td>
+                          <td className="td-r font-medium text-green-700 dark:text-green-400">
+                            {inv.paidAmount > 0 ? fmt(inv.paidAmount) : "—"}
+                          </td>
+                          <td className="td">
+                            <Badge type={inv.status} />
+                          </td>
+                          <td className="td">
+                            <div className="flex gap-1 flex-wrap">
+                              {renderActions(inv)}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
 
       {showGen && (
         <Modal
@@ -1501,6 +1583,34 @@ export default function Invoices() {
                   document.body.removeChild(a);
                   URL.revokeObjectURL(url);
                   setInvoices([...invoices, ...fresh]);
+                  // Months that were on hold for these routes are now invoiced
+                  const releasedHolds = invoiceHolds.filter(
+                    (h) =>
+                      h.status === "on_hold" &&
+                      h.month === genMonth &&
+                      h.year === genYear &&
+                      fresh.some(
+                        (inv) =>
+                          cleanNum(inv.routeNumber) === cleanNum(h.routeNumber),
+                      ),
+                  );
+                  if (releasedHolds.length) {
+                    await setInvoiceHolds(
+                      invoiceHolds.map((h) => {
+                        if (!releasedHolds.includes(h)) return h;
+                        const inv = fresh.find(
+                          (x) =>
+                            cleanNum(x.routeNumber) === cleanNum(h.routeNumber),
+                        );
+                        return {
+                          ...h,
+                          status: "released",
+                          releasedAt: Date.now(),
+                          invoiceId: inv?.id || null,
+                        };
+                      }),
+                    );
+                  }
                   // Update recipient's lastInvoiceNumber
                   if (genRecipientId && fresh.length > 0) {
                     const maxNum = Math.max(
