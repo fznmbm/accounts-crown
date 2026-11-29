@@ -766,6 +766,8 @@ const invoiceHoldFromDb = (h) => ({
   note: h.note || "",
   expectedDate: h.expected_date || "",
   chaser: h.chaser || "",
+  dayRate: h.day_rate != null ? Number(h.day_rate) : null,
+  paDayRate: h.pa_day_rate != null ? Number(h.pa_day_rate) : null,
   status: h.status || "on_hold",
   releasedAt: h.released_at || null,
   invoiceId: h.invoice_id || null,
@@ -783,6 +785,9 @@ const invoiceHoldToDb = (h, uid) => ({
   note: h.note || null,
   expected_date: h.expectedDate || null,
   chaser: h.chaser || null,
+  day_rate: h.dayRate === "" || h.dayRate == null ? null : Number(h.dayRate),
+  pa_day_rate:
+    h.paDayRate === "" || h.paDayRate == null ? null : Number(h.paDayRate),
   status: h.status || "on_hold",
   released_at: h.releasedAt || null,
   invoice_id: h.invoiceId || null,

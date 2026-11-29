@@ -1336,3 +1336,16 @@ drop trigger if exists trg_stamp_row on public.invoice_holds;
 create trigger trg_stamp_row
   before insert or update on public.invoice_holds
   for each row execute function public.stamp_row();
+
+
+-- ============================================================
+-- 16. UPDATE 2026-11-29 — rate saved with each invoice hold
+-- The contract (and PA) day rate at the time a month was put on hold,
+-- so held months can be invoiced at the old rate once the PO arrives.
+-- Empty = use the route's current rate. Safe to run more than once.
+-- Add to ALL THREE master files and run on every live database.
+-- ============================================================
+
+alter table public.invoice_holds
+  add column if not exists day_rate    numeric(10,2),
+  add column if not exists pa_day_rate numeric(10,2);
