@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import GlobalSearch from "./GlobalSearch";
 import { CONFIG } from "../config";
 import { useApp } from "../context/AppContext";
+import { useNotes } from "../context/NotesContext";
 import { getExpectedSubmissions } from "../lib/monthStatus";
 import { currentMonth, currentYear, MONTHS } from "../lib/utils";
 
@@ -118,6 +119,7 @@ export default function Layout() {
     allocations,
     staff,
   } = useApp();
+  const { openNote } = useNotes();
   const location = useLocation();
   const [navOpen, setNavOpen] = useState(false);
 
@@ -227,6 +229,21 @@ export default function Layout() {
         {/* Search */}
         <div className="px-2 pt-2 pb-1">
           <GlobalSearch />
+        </div>
+
+        {/* New note (desktop — phones use the button in the top bar) */}
+        <div className="hidden lg:block px-2 pb-1">
+          <button
+            type="button"
+            onClick={() => openNote()}
+            title="New note (N)"
+            className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm text-gray-600 dark:text-gray-400 border border-dashed border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-200 transition-colors"
+          >
+            <span>+ Note</span>
+            <kbd className="text-[10px] font-mono text-gray-400 dark:text-gray-500 border border-gray-200 dark:border-gray-700 rounded px-1.5">
+              N
+            </kbd>
+          </button>
         </div>
 
         {/* Nav */}
@@ -364,6 +381,14 @@ export default function Layout() {
           <p className="text-sm font-semibold text-gray-900 dark:text-gray-100 truncate">
             {CONFIG.companyName}
           </p>
+          <button
+            type="button"
+            onClick={() => openNote()}
+            className="ml-auto h-11 px-3 flex items-center gap-1 rounded-lg text-sm font-medium text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/30 flex-shrink-0"
+            aria-label="New note"
+          >
+            + Note
+          </button>
         </div>
         <Outlet />
       </main>

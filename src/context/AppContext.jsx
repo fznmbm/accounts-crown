@@ -794,6 +794,57 @@ const invoiceHoldToDb = (h, uid) => ({
   created_at: h.createdAt || Date.now(),
 });
 
+// A time-sensitive note: for one month, pinned (every month until resolved
+// or an end month), or general. Linked to routes, staff, invoices, payments
+// or submissions.
+const noteFromDb = (n) => ({
+  id: n.id,
+  body: n.body || "",
+  links: Array.isArray(n.links) ? n.links : [],
+  scope: n.scope || "month",
+  month: n.month ?? null,
+  year: n.year ?? null,
+  endMonth: n.end_month ?? null,
+  endYear: n.end_year ?? null,
+  category: n.category || "other",
+  priority: n.priority || "normal",
+  status: n.status || "open",
+  resolvedAt: n.resolved_at || null,
+  resolvedBy: n.resolved_by || "",
+  remindOn: n.remind_on || "",
+  readMonths: Array.isArray(n.read_months) ? n.read_months : [],
+  attachmentPath: n.attachment_path || null,
+  attachmentName: n.attachment_name || null,
+  createdAt: n.created_at,
+  createdBy: n.created_by || null,
+});
+const noteToDb = (n, uid) => {
+  const general = n.scope === "general";
+  const pinned = n.scope === "pinned";
+  const num = (v) => (v === "" || v == null ? null : Number(v));
+  return {
+    id: n.id,
+    user_id: uid,
+    body: n.body || "",
+    links: n.links || [],
+    scope: n.scope || "month",
+    month: general ? null : num(n.month),
+    year: general ? null : num(n.year),
+    end_month: pinned ? num(n.endMonth) : null,
+    end_year: pinned ? num(n.endYear) : null,
+    category: n.category || "other",
+    priority: n.priority || "normal",
+    status: n.status || "open",
+    resolved_at: n.status === "resolved" ? n.resolvedAt || Date.now() : null,
+    resolved_by: n.status === "resolved" ? n.resolvedBy || null : null,
+    remind_on: n.remindOn || null,
+    read_months: n.readMonths || [],
+    attachment_path: n.attachmentPath || null,
+    attachment_name: n.attachmentName || null,
+    created_at: n.createdAt || Date.now(),
+  };
+};
+
 // ── Data helpers — all through the Supabase client, which refreshes the ──────
 // ── login token itself before each request ─────────────────────────────────
 const PAGE_SIZE = 1000; // Supabase returns at most 1,000 rows per request
@@ -956,6 +1007,7 @@ export function AppProvider({ children }) {
   const [billingRecipients, setRawBillingRecipients] = useState([]);
   const [staffCharges, setRawStaffCharges] = useState([]);
   const [invoiceHolds, setRawInvoiceHolds] = useState([]);
+  const [notes, setRawNotes] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // ── Save indicator state (shown in the header by Layout) ──────────────────
@@ -1059,7 +1111,7 @@ export function AppProvider({ children }) {
         setRawHolidays((hol.data || []).map(holidayFromDb));
         if (hol.error) console.error("school_holidays:", hol.error);
 
-        const [lic, trn, tok, sub, app, br, chg, hld] = await Promise.all([
+        const [lic, trn, tok, sub, app, br, chg, hld, nts] = await Promise.all([
           fetchAll("staff_licences", "user_id", uid),
           fetchAll("staff_training", "user_id", uid),
           fetchAll("staff_portal_tokens", "user_id", uid),
@@ -1068,6 +1120,7 @@ export function AppProvider({ children }) {
           fetchAll("billing_recipients", "owner_user_id", uid),
           fetchAll("staff_charges", "user_id", uid),
           fetchAll("invoice_holds", "user_id", uid),
+          fetchAll("notes", "user_id", uid),
         ]);
         setRawStaffLicences(
           (lic.data || [])
@@ -1101,6 +1154,8 @@ export function AppProvider({ children }) {
           (hld.data || []).map(invoiceHoldFromDb).sort(byCreatedAsc),
         );
         if (hld.error) console.error("invoice_holds:", hld.error);
+        setRawNotes((nts.data || []).map(noteFromDb).sort(byCreatedAsc));
+        if (nts.error) console.error("notes:", nts.error);
 
         if (r.error) console.error("routes:", r.error);
         if (inv.error) console.error("invoices:", inv.error);
@@ -1130,6 +1185,7 @@ export function AppProvider({ children }) {
           "billing recipients": br,
           deductions: chg,
           "invoice holds": hld,
+          notes: nts,
         })
           .filter(([, res]) => res.error)
           .map(([name]) => name);
@@ -1239,6 +1295,7 @@ export function AppProvider({ children }) {
     billingRecipients,
     staffCharges,
     invoiceHolds,
+    notes,
   };
 
   // Builds a setter for one table. Returns true when saved, false on failure.
@@ -1442,6 +1499,14 @@ export function AppProvider({ children }) {
     setRawInvoiceHolds,
     { entity: "hold", sort: byCreatedAsc },
   );
+  const setNotes = makeSetter(
+    "notes",
+    "notes",
+    noteToDb,
+    noteFromDb,
+    setRawNotes,
+    { entity: "note", sort: byCreatedAsc },
+  );
 
   const saveStaff = makeSetter(
     "staff",
@@ -1598,6 +1663,8 @@ export function AppProvider({ children }) {
         setStaffCharges,
         invoiceHolds,
         setInvoiceHolds,
+        notes,
+        setNotes,
       }}
     >
       {children}

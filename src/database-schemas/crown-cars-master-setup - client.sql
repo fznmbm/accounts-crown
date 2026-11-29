@@ -1198,3 +1198,60 @@ create trigger trg_stamp_row
 alter table public.invoice_holds
   add column if not exists day_rate    numeric(10,2),
   add column if not exists pa_day_rate numeric(10,2);
+
+
+-- ============================================================
+-- 17. UPDATE 2026-11-29 — notes (problems 5 and 6)
+-- Time-sensitive notes linked to routes, staff, invoices, payments or
+-- submissions. Scope: one month, pinned (every month until resolved or
+-- an end month), or general. Safe to run more than once.
+-- Add to ALL THREE master files and run on every live database.
+-- ============================================================
+
+create table if not exists public.notes (
+  id              text primary key default gen_random_uuid()::text,
+  user_id         uuid not null,
+  body            text not null,
+  -- [{ "type": "route"|"staff"|"invoice"|"payment"|"submission",
+  --    "id": "...", "label": "Route 1234" }]  label kept if the item goes
+  links           jsonb not null default '[]'::jsonb,
+  scope           text not null default 'month'
+                  check (scope in ('month','pinned','general')),
+  month           int  check (month between 0 and 11),        -- month, or pinned start
+  year            int  check (year between 2020 and 2100),
+  end_month       int  check (end_month between 0 and 11),    -- pinned only, optional
+  end_year        int  check (end_year between 2020 and 2100),
+  category        text not null default 'other'
+                  check (category in ('invoicing','payments','route','staff','compliance','other')),
+  priority        text not null default 'normal'
+                  check (priority in ('normal','important')),
+  status          text not null default 'open'
+                  check (status in ('open','resolved')),
+  resolved_at     bigint,
+  resolved_by     text,
+  remind_on       date,
+  read_months     jsonb not null default '[]'::jsonb,  -- months ticked as read on Month Close (year*12+month)
+  attachment_path text,                                -- comes with P1-10
+  attachment_name text,
+  created_at      bigint not null default (extract(epoch from now()) * 1000)::bigint,
+  updated_at      timestamptz not null default now(),
+  created_by      uuid default auth.uid(),
+  updated_by      uuid,
+  constraint notes_month_needed
+    check (scope = 'general' or (month is not null and year is not null))
+);
+
+create index if not exists notes_user_status_idx on public.notes (user_id, status);
+create index if not exists notes_user_period_idx on public.notes (user_id, year, month);
+
+alter table public.notes enable row level security;
+drop policy if exists data_access on public.notes;
+create policy data_access on public.notes
+  for all to authenticated
+  using ((user_id = auth.uid()) or is_workspace_member(user_id))
+  with check ((user_id = auth.uid()) or is_workspace_member(user_id));
+
+drop trigger if exists trg_stamp_row on public.notes;
+create trigger trg_stamp_row
+  before insert or update on public.notes
+  for each row execute function public.stamp_row();
