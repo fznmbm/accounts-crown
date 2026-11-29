@@ -27,6 +27,7 @@ export default function ConfirmModal({
   message,
   type = "danger",
   confirmLabel = "Confirm",
+  cancelLabel = "Cancel",
   onConfirm,
   onCancel,
 }) {
@@ -53,7 +54,7 @@ export default function ConfirmModal({
       </div>
       <ModalFooter>
         <button className="btn-secondary" onClick={onCancel}>
-          Cancel
+          {cancelLabel}
         </button>
         <button className={config.btnClass} onClick={onConfirm}>
           {confirmLabel}

@@ -109,9 +109,10 @@ export default function Routes() {
     const n = held.length;
     const ok = await showConfirm({
       title: `Route ${cleanNum(route.number)} has ${n} month${n === 1 ? "" : "s"} on hold`,
-      message: `${list} ${n === 1 ? "is" : "are"} waiting to be invoiced. The ${what} is saved. Invoice ${n === 1 ? "it" : "them"} now?`,
+      message: `✓ The ${what} is saved. ${list} ${n === 1 ? "is" : "are"} waiting to be invoiced — invoice ${n === 1 ? "it" : "them"} now, or later from Invoices → Not invoiced.`,
       type: "info",
       confirmLabel: "Invoice now",
+      cancelLabel: "Later",
     });
     if (ok) navigate("/invoices", { state: { holdRouteId: route.id } });
   };
@@ -1165,17 +1166,53 @@ export default function Routes() {
                             <button
                               className="btn-ghost text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 text-xs"
                               onClick={async () => {
+                                // Removing the current PO puts the route back
+                                // on the one before it (reopened), or none
+                                const isCurrent = !p.endDate;
+                                const prev = isCurrent
+                                  ? poHistory
+                                      .filter(
+                                        (x) =>
+                                          x.routeId === poRoute.id &&
+                                          x.id !== p.id,
+                                      )
+                                      .sort((a, b) =>
+                                        (b.startDate || "").localeCompare(
+                                          a.startDate || "",
+                                        ),
+                                      )[0]
+                                  : null;
                                 const confirmed = await showConfirm({
-                                  title: "Remove this PO history entry?",
-                                  message:
-                                    "This PO record will be permanently removed.",
+                                  title: `Remove PO ${p.poNumber}?`,
+                                  message: isCurrent
+                                    ? prev
+                                      ? `This is the current PO. The route goes back to ${prev.poNumber}, which becomes current again.`
+                                      : "This is the current PO. The route will have no PO number."
+                                    : "This PO record will be permanently removed.",
                                   type: "danger",
                                   confirmLabel: "Remove",
                                 });
-                                if (confirmed)
-                                  setPoHistory(
-                                    poHistory.filter((x) => x.id !== p.id),
+                                if (!confirmed) return;
+                                setPoHistory(
+                                  poHistory
+                                    .filter((x) => x.id !== p.id)
+                                    .map((x) =>
+                                      prev && x.id === prev.id
+                                        ? { ...x, endDate: null }
+                                        : x,
+                                    ),
+                                );
+                                if (isCurrent) {
+                                  const poNumber = prev?.poNumber || "";
+                                  setRoutes(
+                                    routes.map((r) =>
+                                      r.id === poRoute.id
+                                        ? { ...r, poNumber }
+                                        : r,
+                                    ),
                                   );
+                                  setPoRoute((r) => ({ ...r, poNumber }));
+                                }
                               }}
                             >
                               Del

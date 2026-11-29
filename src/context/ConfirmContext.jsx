@@ -7,13 +7,20 @@ export function ConfirmProvider({ children }) {
   const [state, setState] = useState(null);
 
   const showConfirm = useCallback(
-    ({ title, message, type = "danger", confirmLabel = "Confirm" }) =>
+    ({
+      title,
+      message,
+      type = "danger",
+      confirmLabel = "Confirm",
+      cancelLabel = "Cancel",
+    }) =>
       new Promise((resolve) => {
         setState({
           title,
           message,
           type,
           confirmLabel,
+          cancelLabel,
           onConfirm: () => {
             setState(null);
             resolve(true);
