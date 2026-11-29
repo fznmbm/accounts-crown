@@ -1136,3 +1136,52 @@ grant execute on function public.get_staff_info_for_portal(text, text) to anon, 
 
 -- ── 9. MOT expiry (compliance) ─────────────────────────────────────────────
 alter table public.staff_licences add column if not exists mot_expiry date;
+
+-- ============================================================
+-- 15. UPDATE 2026-11-29 — invoice holds (route months that can't be
+-- invoiced yet: no PO, PO expired, rate change, WSCC query…)
+-- Safe to run more than once. Add to ALL THREE master files and run on
+-- every live database (Crown Cars, Sunrise demo, XYZ test).
+-- (Section 14 is the demo-only weekly reset; client/v3 skip from 13 to 15.)
+-- ============================================================
+
+create table if not exists public.invoice_holds (
+  id            text primary key default gen_random_uuid()::text,
+  user_id       uuid not null,
+  route_id      text not null,
+  route_number  text,
+  route_name    text,
+  month         int  not null check (month between 0 and 11),
+  year          int  not null check (year between 2020 and 2100),
+  reason        text not null default 'no_po'
+                check (reason in ('no_po','po_expired','rate_change','wscc_query','other')),
+  note          text,
+  expected_date date,
+  chaser        text,             -- who is chasing (team member)
+  status        text not null default 'on_hold'
+                check (status in ('on_hold','released')),
+  released_at   bigint,
+  invoice_id    text,             -- invoice raised once released
+  created_at    bigint not null default (extract(epoch from now()) * 1000)::bigint,
+  updated_at    timestamptz not null default now(),
+  created_by    uuid default auth.uid(),
+  updated_by    uuid
+);
+
+-- One hold record per route per month
+create unique index if not exists invoice_holds_route_month_uidx
+  on public.invoice_holds (user_id, route_id, year, month);
+create index if not exists invoice_holds_user_status_idx
+  on public.invoice_holds (user_id, status);
+
+alter table public.invoice_holds enable row level security;
+drop policy if exists data_access on public.invoice_holds;
+create policy data_access on public.invoice_holds
+  for all to authenticated
+  using ((user_id = auth.uid()) or is_workspace_member(user_id))
+  with check ((user_id = auth.uid()) or is_workspace_member(user_id));
+
+drop trigger if exists trg_stamp_row on public.invoice_holds;
+create trigger trg_stamp_row
+  before insert or update on public.invoice_holds
+  for each row execute function public.stamp_row();

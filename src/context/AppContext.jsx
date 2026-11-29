@@ -753,6 +753,42 @@ const staffChargeToDb = (c, uid) => ({
   created_at: c.createdAt || Date.now(),
 });
 
+// A route + month that can't be invoiced yet (no PO, PO expired, rate change,
+// query with WSCC…). Released once the invoice has been raised.
+const invoiceHoldFromDb = (h) => ({
+  id: h.id,
+  routeId: h.route_id,
+  routeNumber: h.route_number || "",
+  routeName: h.route_name || "",
+  month: h.month,
+  year: h.year,
+  reason: h.reason || "no_po",
+  note: h.note || "",
+  expectedDate: h.expected_date || "",
+  chaser: h.chaser || "",
+  status: h.status || "on_hold",
+  releasedAt: h.released_at || null,
+  invoiceId: h.invoice_id || null,
+  createdAt: h.created_at,
+});
+const invoiceHoldToDb = (h, uid) => ({
+  id: h.id,
+  user_id: uid,
+  route_id: h.routeId,
+  route_number: h.routeNumber || null,
+  route_name: h.routeName || null,
+  month: h.month,
+  year: h.year,
+  reason: h.reason || "no_po",
+  note: h.note || null,
+  expected_date: h.expectedDate || null,
+  chaser: h.chaser || null,
+  status: h.status || "on_hold",
+  released_at: h.releasedAt || null,
+  invoice_id: h.invoiceId || null,
+  created_at: h.createdAt || Date.now(),
+});
+
 // ── Data helpers — all through the Supabase client, which refreshes the ──────
 // ── login token itself before each request ─────────────────────────────────
 const PAGE_SIZE = 1000; // Supabase returns at most 1,000 rows per request
@@ -914,6 +950,7 @@ export function AppProvider({ children }) {
   const [applications, setRawApplications] = useState([]);
   const [billingRecipients, setRawBillingRecipients] = useState([]);
   const [staffCharges, setRawStaffCharges] = useState([]);
+  const [invoiceHolds, setRawInvoiceHolds] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // ── Save indicator state (shown in the header by Layout) ──────────────────
@@ -1017,7 +1054,7 @@ export function AppProvider({ children }) {
         setRawHolidays((hol.data || []).map(holidayFromDb));
         if (hol.error) console.error("school_holidays:", hol.error);
 
-        const [lic, trn, tok, sub, app, br, chg] = await Promise.all([
+        const [lic, trn, tok, sub, app, br, chg, hld] = await Promise.all([
           fetchAll("staff_licences", "user_id", uid),
           fetchAll("staff_training", "user_id", uid),
           fetchAll("staff_portal_tokens", "user_id", uid),
@@ -1025,6 +1062,7 @@ export function AppProvider({ children }) {
           fetchAll("staff_applications", "target_user_id", uid),
           fetchAll("billing_recipients", "owner_user_id", uid),
           fetchAll("staff_charges", "user_id", uid),
+          fetchAll("invoice_holds", "user_id", uid),
         ]);
         setRawStaffLicences(
           (lic.data || [])
@@ -1054,6 +1092,10 @@ export function AppProvider({ children }) {
           (chg.data || []).map(staffChargeFromDb).sort(byCreatedAsc),
         );
         if (chg.error) console.error("staff_charges:", chg.error);
+        setRawInvoiceHolds(
+          (hld.data || []).map(invoiceHoldFromDb).sort(byCreatedAsc),
+        );
+        if (hld.error) console.error("invoice_holds:", hld.error);
 
         if (r.error) console.error("routes:", r.error);
         if (inv.error) console.error("invoices:", inv.error);
@@ -1082,6 +1124,7 @@ export function AppProvider({ children }) {
           applications: app,
           "billing recipients": br,
           deductions: chg,
+          "invoice holds": hld,
         })
           .filter(([, res]) => res.error)
           .map(([name]) => name);
@@ -1190,6 +1233,7 @@ export function AppProvider({ children }) {
     applications,
     billingRecipients,
     staffCharges,
+    invoiceHolds,
   };
 
   // Builds a setter for one table. Returns true when saved, false on failure.
@@ -1385,6 +1429,14 @@ export function AppProvider({ children }) {
     setRawStaffCharges,
     { entity: "deduction", sort: byCreatedAsc },
   );
+  const setInvoiceHolds = makeSetter(
+    "invoiceHolds",
+    "invoice_holds",
+    invoiceHoldToDb,
+    invoiceHoldFromDb,
+    setRawInvoiceHolds,
+    { entity: "hold", sort: byCreatedAsc },
+  );
 
   const saveStaff = makeSetter(
     "staff",
@@ -1539,6 +1591,8 @@ export function AppProvider({ children }) {
         setBillingRecipients,
         staffCharges,
         setStaffCharges,
+        invoiceHolds,
+        setInvoiceHolds,
       }}
     >
       {children}
