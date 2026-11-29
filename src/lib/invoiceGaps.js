@@ -110,7 +110,15 @@ export function getInvoiceGaps({
       const days = daysByKey.get(`${route.id}|${year}|${month}`) || 0;
       const holdRec = holdByKey.get(`${route.id}|${year}|${month}`);
       const hold = holdRec?.status === "on_hold" ? holdRec : null;
-      const estValue = Math.round(days * dayRate * 100) / 100;
+      // A held month is valued at the rate saved with the hold, if any
+      const rate =
+        hold && hold.dayRate != null
+          ? hold.dayRate +
+            (route.primaryPAId
+              ? Number(hold.paDayRate ?? route.paDailyRate) || 0
+              : 0)
+          : dayRate;
+      const estValue = Math.round(days * rate * 100) / 100;
       let status = "none";
       if (invoice) status = invoice.status === "paid" ? "paid" : "unpaid";
       else if (hold) status = "hold";
@@ -135,7 +143,7 @@ export function getInvoiceGaps({
       }
       if (status === "no_register") summary.noRegister += 1;
       return { month, year, status, days, estValue, invoice, hold };
-    });
+    };);
     return { route, cells };
   });
 

@@ -48,7 +48,12 @@ const EMPTY_HOLD = {
   chaser: "",
 };
 
-export default function InvoiceGrid({ onGenerate, onViewInvoice }) {
+export default function InvoiceGrid({
+  onGenerate,
+  onViewInvoice,
+  focusRouteId = null, // show just this route (opened from Routes)
+  onClearFocus,
+}) {
   const { routes, invoices, attendance, invoiceHolds, setInvoiceHolds } =
     useApp();
   const { user, effectiveUserId } = useAuth();
@@ -80,13 +85,20 @@ export default function InvoiceGrid({ onGenerate, onViewInvoice }) {
       });
   }, [holdForm, team.length, effectiveUserId, user?.email]);
 
-  const rows = onlyAction
-    ? gaps.rows.filter((r) =>
-        r.cells.some((c) =>
-          ["missed", "hold", "no_register"].includes(c.status),
-        ),
-      )
-    : gaps.rows;
+  const focusRow = focusRouteId
+    ? gaps.rows.find((r) => r.route.id === focusRouteId)
+    : null;
+  const rows = focusRouteId
+    ? focusRow
+      ? [focusRow]
+      : []
+    : onlyAction
+      ? gaps.rows.filter((r) =>
+          r.cells.some((c) =>
+            ["missed", "hold", "no_register"].includes(c.status),
+          ),
+        )
+      : gaps.rows;
 
   const label = (c) => `${MONTHS[c.month]} ${c.year}`;
 
@@ -104,8 +116,19 @@ export default function InvoiceGrid({ onGenerate, onViewInvoice }) {
             note: h.note,
             expectedDate: h.expectedDate,
             chaser: h.chaser,
+            dayRate: h.dayRate ?? cell.route.dailyRate ?? "",
+            paDayRate: h.paDayRate ?? cell.route.paDailyRate ?? "",
           }
-        : { ...EMPTY_HOLD, chaser: user?.email || "" },
+        : {
+            ...EMPTY_HOLD,
+            chaser: user?.email || "",
+            // The rate in force now — held months are invoiced at this
+            // unless it's changed here or in the generator
+            dayRate: cell.route.dailyRate ?? "",
+            paDayRate: cell.route.primaryPAId
+              ? (cell.route.paDailyRate ?? "")
+              : "",
+          },
     );
   };
 
@@ -157,6 +180,29 @@ export default function InvoiceGrid({ onGenerate, onViewInvoice }) {
 
   return (
     <div className="space-y-4">
+      {/* Opened from Routes after a new PO: just this route */}
+      {focusRouteId && (
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:justify-between rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 px-3 py-2.5 text-sm">
+          <span className="text-blue-800 dark:text-blue-300">
+            {focusRow ? (
+              <>
+                Showing <b>Route {cleanNum(focusRow.route.number)}</b> only. Tap
+                each ⏸ month to invoice it.
+              </>
+            ) : (
+              "That route isn't in the last 12 months."
+            )}
+          </span>
+          <button
+            type="button"
+            className="btn-ghost text-xs self-start sm:self-auto"
+            onClick={onClearFocus}
+          >
+            Show all routes
+          </button>
+        </div>
+      )}
+
       {/* Summary */}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
         <span className="text-gray-600 dark:text-gray-300">
@@ -335,6 +381,14 @@ export default function InvoiceGrid({ onGenerate, onViewInvoice }) {
                       {cell.hold.note}
                     </p>
                   )}
+                  {cell.hold.dayRate != null && (
+                    <p className="text-gray-700 dark:text-gray-300">
+                      Rate held at {fmt(cell.hold.dayRate)}/day
+                      {cell.route.primaryPAId &&
+                        cell.hold.paDayRate != null &&
+                        ` + PA ${fmt(cell.hold.paDayRate)}/day`}
+                    </p>
+                  )}
                   <p className="text-xs text-gray-500 dark:text-gray-400">
                     {cell.hold.chaser && <>Chasing: {cell.hold.chaser} · </>}
                     {cell.hold.expectedDate && (
@@ -397,6 +451,42 @@ export default function InvoiceGrid({ onGenerate, onViewInvoice }) {
                     ))}
                   </datalist>
                 </FormField>
+              </FormGrid>
+              <FormGrid cols={2}>
+                <FormField
+                  label="Contract rate (£/day)"
+                  hint="Rate to invoice this month at"
+                >
+                  <input
+                    className="input"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.01"
+                    value={holdForm.dayRate}
+                    onChange={(e) =>
+                      setHoldForm((f) => ({ ...f, dayRate: e.target.value }))
+                    }
+                  />
+                </FormField>
+                {cell.route.primaryPAId && (
+                  <FormField label="PA rate (£/day)">
+                    <input
+                      className="input"
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="0.01"
+                      value={holdForm.paDayRate}
+                      onChange={(e) =>
+                        setHoldForm((f) => ({
+                          ...f,
+                          paDayRate: e.target.value,
+                        }))
+                      }
+                    />
+                  </FormField>
+                )}
               </FormGrid>
               <FormField label="Note">
                 <textarea
