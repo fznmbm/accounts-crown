@@ -159,7 +159,22 @@ export default function InvoiceGrid({
     const next = existing
       ? invoiceHolds.map((h) => (h.id === existing.id ? rec : h))
       : [...invoiceHolds, rec];
-    const ok = await setInvoiceHolds(next);
+    const where = `Route ${cleanNum(route.number)} · ${label(cell)}`;
+    const ok = await setInvoiceHolds(next, {
+      action: existing?.status === "on_hold" ? "update" : "create",
+      id: rec.id,
+      label:
+        existing?.status === "on_hold"
+          ? `${where} hold updated`
+          : `${where} put on hold`,
+      changes: {
+        Reason: HOLD_REASONS[rec.reason] || rec.reason,
+        ...(rec.chaser && { Chasing: rec.chaser }),
+        ...(rec.expectedDate && { "Expected by": rec.expectedDate }),
+        ...(rec.dayRate !== "" &&
+          rec.dayRate != null && { Rate: `£${rec.dayRate}/day` }),
+      },
+    });
     if (ok === false) return;
     toast.success(
       `Route ${cleanNum(route.number)} · ${label(cell)} put on hold.`,
@@ -176,6 +191,11 @@ export default function InvoiceGrid({
           ? { ...x, status: "released", releasedAt: Date.now() }
           : x,
       ),
+      {
+        action: "update",
+        id: h.id,
+        label: `Route ${cleanNum(cell.route.number)} · ${label(cell)} hold removed`,
+      },
     );
     if (ok === false) return;
     toast.success("Hold removed — it now shows as not invoiced.");

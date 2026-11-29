@@ -19,6 +19,7 @@ const ENTITY_ICONS = {
   remittance: "💳",
   deduction: "➖",
   submission: "📄",
+  hold: "⏸",
 };
 
 function formatChanges(changes) {

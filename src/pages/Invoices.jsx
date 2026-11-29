@@ -1823,6 +1823,16 @@ export default function Invoices() {
                           invoiceId: inv?.id || null,
                         };
                       }),
+                      {
+                        action: "update",
+                        id: releasedHolds[0].id,
+                        label: `Hold released — invoiced: ${releasedHolds
+                          .map(
+                            (h) =>
+                              `Route ${cleanNum(h.routeNumber)} · ${MONTHS[h.month]} ${h.year}`,
+                          )
+                          .join(", ")}`,
+                      },
                     );
                   }
                   // Update recipient's lastInvoiceNumber

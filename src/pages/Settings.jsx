@@ -140,6 +140,7 @@ export default function Settings() {
     submissions,
     applications,
     staffCharges,
+    invoiceHolds,
   } = useApp();
   const [form, setForm] = useState({ ...DEFAULT_SETTINGS, ...settings });
   const [saved, setSaved] = useState(false);
@@ -1070,6 +1071,7 @@ export default function Settings() {
                     submissions,
                     payments,
                     staffCharges,
+                    invoiceHolds,
                   };
                   const blob = new Blob([JSON.stringify(data, null, 2)], {
                     type: "application/json",
