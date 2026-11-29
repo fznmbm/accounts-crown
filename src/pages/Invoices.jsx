@@ -124,15 +124,18 @@ export default function Invoices() {
 
   const showConfirm = useConfirm();
 
+  // One numbering sequence for the whole company: every invoice number must
+  // be unique, whoever it's billed to and however it got here (generated,
+  // imported from PDF or added by hand). Next = highest number used + 1.
+  // The recipient's "starting invoice number" in Settings is a floor, for
+  // starting a new range.
   const nextInvoiceNum = (recipientId) => {
     const recipient = billingRecipients.find((r) => r.id === recipientId);
-    const fromRecipient = recipient?.lastInvoiceNumber || 0;
-    const clientNums = invoices
-      .filter((x) => (recipientId ? x.clientId === recipientId : true))
+    const floor = Number(recipient?.lastInvoiceNumber) || 0;
+    const used = invoices
       .map((x) => parseInt(x.invoiceNumber))
-      .filter(Boolean);
-    const fromInvoices = clientNums.length ? Math.max(...clientNums) : 0;
-    const max = Math.max(fromRecipient, fromInvoices);
+      .filter((n) => Number.isFinite(n));
+    const max = Math.max(floor, 0, ...used);
     return max > 0 ? String(max + 1) : "";
   };
 
@@ -698,6 +701,18 @@ export default function Invoices() {
         )
     : routes.filter((r) => r.active && !r.suspended);
   const genFocusRoute = genFocusId ? genRoutes[0] : null;
+
+  // Numbers this run would use that already belong to another invoice
+  const genCount = genRoutes.filter(
+    (r) => genDays[r.id] || Object.keys(genBandDays[r.id] || {}).length > 0,
+  ).length;
+  const usedNumbers = new Set(invoices.map((x) => String(x.invoiceNumber)));
+  const genClashes =
+    parseInt(genStartNum) > 0
+      ? Array.from({ length: genCount }, (_, i) =>
+          String(parseInt(genStartNum) + i),
+        ).filter((n) => usedNumbers.has(n))
+      : [];
 
   // From the grid: show that invoice in the list
   const viewInvoice = (inv) => {
@@ -1369,6 +1384,22 @@ export default function Invoices() {
                 onChange={(e) => setGenStartNum(e.target.value)}
                 placeholder="1433"
               />
+              {genClashes.length > 0 && (
+                <p className="text-xs text-amber-700 dark:text-amber-400 mt-1">
+                  ⚠ {genClashes.map((n) => `#${n}`).join(", ")}{" "}
+                  {genClashes.length === 1 ? "is" : "are"} already used. Next
+                  free number: {nextInvoiceNum(genRecipientId)} ·{" "}
+                  <button
+                    type="button"
+                    className="font-medium underline underline-offset-2 py-1"
+                    onClick={() =>
+                      setGenStartNum(nextInvoiceNum(genRecipientId))
+                    }
+                  >
+                    Use it
+                  </button>
+                </p>
+              )}
             </FormField>
 
             <div className="pt-1 border-t border-gray-100 dark:border-gray-700">
