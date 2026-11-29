@@ -143,7 +143,7 @@ export function getInvoiceGaps({
       }
       if (status === "no_register") summary.noRegister += 1;
       return { month, year, status, days, estValue, invoice, hold };
-    };);
+    });
     return { route, cells };
   });
 
