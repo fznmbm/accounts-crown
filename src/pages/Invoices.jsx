@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useApp } from "../context/AppContext";
 import PageHeader from "../components/PageHeader";
 import Modal, { FormField, FormGrid, ModalFooter } from "../components/Modal";
@@ -56,9 +57,22 @@ export default function Invoices() {
     invoiceHolds,
     setInvoiceHolds,
   } = useApp();
+  // Routes sends { holdRouteId } after a new PO: open Not invoiced for that route
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [gridFocusId, setGridFocusId] = useState(
+    () => location.state?.holdRouteId || null,
+  );
+  useEffect(() => {
+    // Clear it so a refresh or Back doesn't re-open the same route
+    if (location.state?.holdRouteId)
+      navigate(location.pathname, { replace: true, state: null });
+  }, [location.state, location.pathname, navigate]);
   // "list" = invoices, "gaps" = the Not invoiced grid
-  const [view, setView] = useState(
-    () => localStorage.getItem("inv_view") || "list",
+  const [view, setView] = useState(() =>
+    location.state?.holdRouteId
+      ? "gaps"
+      : localStorage.getItem("inv_view") || "list",
   );
   const switchView = (v) => {
     setView(v);
@@ -85,6 +99,8 @@ export default function Invoices() {
   // Set when the generator is opened from the Not invoiced grid: only that
   // route is shown and generated. null = the normal all-routes generator.
   const [genFocusId, setGenFocusId] = useState(null);
+  // Single-route mode only: the rates to invoice at, { day, pa } as typed
+  const [genRate, setGenRate] = useState(null);
   const [genMonth, setGenMonth] = useState(currentMonth());
   const [genYear, setGenYear] = useState(currentYear());
   const [genDate, setGenDate] = useState(
@@ -636,16 +652,50 @@ export default function Invoices() {
     // Only this route is shown and filled in
     const { days, bandDays } = buildPreFill(month, year, route.id);
     setGenFocusId(route.id);
+    setGenRate(rateFor(route.id, month, year));
     setGenDays(days);
     setGenBandDays(bandDays);
     setGenNotes({});
     setShowGen(true);
   };
 
+  // Rates for one route and month: the ones saved with that month's hold,
+  // else the route's current rates
+  const rateFor = (routeId, month, year) => {
+    const r = routes.find((x) => x.id === routeId);
+    const h = invoiceHolds.find(
+      (x) =>
+        x.routeId === routeId &&
+        x.month === month &&
+        x.year === year &&
+        x.status === "on_hold",
+    );
+    return {
+      day: String(h?.dayRate ?? r?.dailyRate ?? ""),
+      pa: String(h?.paDayRate ?? r?.paDailyRate ?? ""),
+      fromHold: h?.dayRate != null,
+    };
+  };
+  const rateNum = (v, fallback) =>
+    v === "" || v == null ? Number(fallback) || 0 : Number(v) || 0;
+
   // Routes listed in the generator: just the focused one (even if it has
-  // since ended), or every active route
+  // since ended), with the rates typed in the rate boxes, or every active route
+  const genFocusOrig = genFocusId
+    ? routes.find((r) => r.id === genFocusId)
+    : null;
   const genRoutes = genFocusId
-    ? routes.filter((r) => r.id === genFocusId)
+    ? routes
+        .filter((r) => r.id === genFocusId)
+        .map((r) =>
+          genRate
+            ? {
+                ...r,
+                dailyRate: rateNum(genRate.day, r.dailyRate),
+                paDailyRate: rateNum(genRate.pa, r.paDailyRate),
+              }
+            : r,
+        )
     : routes.filter((r) => r.active && !r.suspended);
   const genFocusRoute = genFocusId ? genRoutes[0] : null;
 
@@ -720,7 +770,12 @@ export default function Invoices() {
 
       {view === "gaps" ? (
         <div className="page-body">
-          <InvoiceGrid onGenerate={generateFor} onViewInvoice={viewInvoice} />
+          <InvoiceGrid
+            onGenerate={generateFor}
+            onViewInvoice={viewInvoice}
+            focusRouteId={gridFocusId}
+            onClearFocus={() => setGridFocusId(null)}
+          />
         </div>
       ) : (
         <div className="page-body">
@@ -1144,6 +1199,84 @@ export default function Invoices() {
                 </button>
               </div>
             )}
+            {genFocusRoute && genRate && (
+              <div className="space-y-1">
+                <FormGrid cols={2}>
+                  <FormField label="Contract rate (£/day)">
+                    <input
+                      className="input"
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="0.01"
+                      value={genRate.day}
+                      onChange={(e) =>
+                        setGenRate((g) => ({ ...g, day: e.target.value }))
+                      }
+                    />
+                    {rateNum(genRate.day, 0) !==
+                      Number(genFocusOrig?.dailyRate || 0) && (
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                        Route's current rate:{" "}
+                        {fmt(genFocusOrig?.dailyRate || 0)} ·{" "}
+                        <button
+                          type="button"
+                          className="text-blue-600 dark:text-blue-400 font-medium underline underline-offset-2 py-1"
+                          onClick={() =>
+                            setGenRate((g) => ({
+                              ...g,
+                              day: String(genFocusOrig?.dailyRate ?? ""),
+                            }))
+                          }
+                        >
+                          Use this
+                        </button>
+                      </p>
+                    )}
+                  </FormField>
+                  {genFocusRoute.primaryPAId && (
+                    <FormField label="PA rate (£/day)">
+                      <input
+                        className="input"
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="0.01"
+                        value={genRate.pa}
+                        onChange={(e) =>
+                          setGenRate((g) => ({ ...g, pa: e.target.value }))
+                        }
+                      />
+                      {rateNum(genRate.pa, 0) !==
+                        Number(genFocusOrig?.paDailyRate || 0) && (
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                          Route's current rate:{" "}
+                          {fmt(genFocusOrig?.paDailyRate || 0)} ·{" "}
+                          <button
+                            type="button"
+                            className="text-blue-600 dark:text-blue-400 font-medium underline underline-offset-2 py-1"
+                            onClick={() =>
+                              setGenRate((g) => ({
+                                ...g,
+                                pa: String(genFocusOrig?.paDailyRate ?? ""),
+                              }))
+                            }
+                          >
+                            Use this
+                          </button>
+                        </p>
+                      )}
+                    </FormField>
+                  )}
+                </FormGrid>
+                {genRate.fromHold && (
+                  <p className="text-xs text-purple-700 dark:text-purple-400">
+                    ⏸ Filled in from the rate saved when this month was put on
+                    hold.
+                  </p>
+                )}
+              </div>
+            )}
             {billingRecipients.length > 0 && (
               <FormField label="Bill to">
                 <select
@@ -1174,6 +1307,7 @@ export default function Invoices() {
                   onChange={(e) => {
                     const m = Number(e.target.value);
                     setGenMonth(m);
+                    if (genFocusId) setGenRate(rateFor(genFocusId, m, genYear));
                     const { days, bandDays } = buildPreFill(
                       m,
                       genYear,
@@ -1197,6 +1331,8 @@ export default function Invoices() {
                   onChange={(e) => {
                     const y = Number(e.target.value);
                     setGenYear(y);
+                    if (genFocusId)
+                      setGenRate(rateFor(genFocusId, genMonth, y));
                     const { days, bandDays } = buildPreFill(
                       genMonth,
                       y,
@@ -1589,7 +1725,10 @@ export default function Invoices() {
                   for (const inv of fresh) {
                     const blob = generateInvoicePDFBlob({
                       invoiceNumber: inv.invoiceNumber,
-                      route: routes.find((r) => r.number === inv.routeNumber),
+                      // genRoutes carries any rate typed in single-route mode
+                      route: genRoutes.find(
+                        (r) => r.number === inv.routeNumber,
+                      ),
                       settings,
                       daysWorked: inv.daysWorked,
                       invoiceDate: new Date(genDate).toLocaleDateString(
