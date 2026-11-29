@@ -54,8 +54,14 @@ export default function InvoiceGrid({
   focusRouteId = null, // show just this route (opened from Routes)
   onClearFocus,
 }) {
-  const { routes, invoices, attendance, invoiceHolds, setInvoiceHolds } =
-    useApp();
+  const {
+    routes,
+    invoices,
+    attendance,
+    invoiceHolds,
+    setInvoiceHolds,
+    poHistory,
+  } = useApp();
   const { user, effectiveUserId } = useAuth();
   const [onlyAction, setOnlyAction] = useState(
     () => localStorage.getItem("gaps_only_action") === "1",
@@ -376,6 +382,25 @@ export default function InvoiceGrid({
                   <p className="font-medium text-purple-800 dark:text-purple-300">
                     {HOLD_REASONS[cell.hold.reason] || cell.hold.reason}
                   </p>
+                  {(() => {
+                    // Waiting on a PO, and one has been added since?
+                    if (!["no_po", "po_expired"].includes(cell.hold.reason))
+                      return null;
+                    const newPO = (poHistory || []).find(
+                      (p) =>
+                        p.routeId === cell.route.id &&
+                        !p.endDate &&
+                        (p.createdAt || 0) > (cell.hold.createdAt || 0),
+                    );
+                    const po =
+                      newPO?.poNumber ||
+                      (cell.hold.reason === "no_po" && cell.route.poNumber);
+                    return po ? (
+                      <p className="font-medium text-green-700 dark:text-green-400">
+                        ✓ PO {po} is now on the route — ready to invoice.
+                      </p>
+                    ) : null;
+                  })()}
                   {cell.hold.note && (
                     <p className="text-gray-700 dark:text-gray-300">
                       {cell.hold.note}

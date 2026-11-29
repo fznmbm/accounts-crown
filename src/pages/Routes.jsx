@@ -166,25 +166,43 @@ export default function Routes() {
       operationalDays: form.operationalDays || [1, 2, 3, 4, 5],
       active: form.active === true || form.active === "true",
       createdAt: editing?.createdAt || Date.now(),
+      // When editing, the PO only changes through PO history — keep what's
+      // on the route now (it may have just changed via "Change PO")
+      poNumber: editing
+        ? routes.find((r) => r.id === editing.id)?.poNumber || ""
+        : (form.poNumber || "").trim(),
     };
     setRoutes(
       editing
         ? routes.map((r) => (r.id === editing.id ? record : r))
         : [...routes, record],
     );
+    // A PO typed when adding a route starts its PO history
+    if (!editing && record.poNumber) {
+      setPoHistory([
+        ...poHistory,
+        {
+          id: uid(),
+          routeId: record.id,
+          routeNumber: record.number,
+          poNumber: record.poNumber,
+          startDate: new Date().toISOString().split("T")[0],
+          endDate: null,
+          notes: "Added with the route",
+          createdAt: Date.now(),
+        },
+      ]);
+    }
     toast.success(editing ? "Route updated." : "Route saved.");
     close();
-    // A new PO or rate may mean held months can now be invoiced
+    // A new rate may mean held months can now be invoiced (a new PO is
+    // offered from PO history)
     if (
       editing &&
-      (record.poNumber !== (editing.poNumber || "") ||
-        record.dailyRate !== (Number(editing.dailyRate) || 0) ||
+      (record.dailyRate !== (Number(editing.dailyRate) || 0) ||
         record.paDailyRate !== (Number(editing.paDailyRate) || 0))
     ) {
-      offerHeldMonths(
-        record,
-        record.poNumber !== (editing.poNumber || "") ? "new PO" : "new rate",
-      );
+      offerHeldMonths(record, "new rate");
     }
   };
 
@@ -627,12 +645,33 @@ export default function Routes() {
             )}
             <FormGrid cols={2}>
               <FormField label="PO number">
-                <input
-                  className="input font-mono"
-                  value={form.poNumber}
-                  onChange={f("poNumber")}
-                  placeholder="WSP000000786"
-                />
+                {editing ? (
+                  // One way to change a PO: PO history (keeps the log right)
+                  <div className="flex items-center gap-2">
+                    <span className="input font-mono flex-1 min-w-0 truncate bg-gray-50 dark:bg-gray-900/40 text-gray-700 dark:text-gray-300">
+                      {routes.find((r) => r.id === editing.id)?.poNumber ||
+                        "No PO"}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-secondary text-xs whitespace-nowrap flex-shrink-0"
+                      onClick={() =>
+                        openPOHistory(
+                          routes.find((r) => r.id === editing.id) || editing,
+                        )
+                      }
+                    >
+                      Change PO →
+                    </button>
+                  </div>
+                ) : (
+                  <input
+                    className="input font-mono"
+                    value={form.poNumber}
+                    onChange={f("poNumber")}
+                    placeholder="WSP000000786"
+                  />
+                )}
               </FormField>
               <FormField label="School name">
                 <input
