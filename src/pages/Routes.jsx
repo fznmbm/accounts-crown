@@ -7,7 +7,7 @@ import Badge from "../components/Badge";
 import EmptyState from "../components/EmptyState";
 import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
-import { uid, fmt, cleanNum } from "../lib/utils";
+import { uid, fmt, cleanNum, MONTHS_SHORT } from "../lib/utils";
 import DocumentUploader from "../components/DocumentUploader";
 
 const EMPTY = {
@@ -40,6 +40,7 @@ export default function Routes() {
     billingRecipients,
     staffLicences,
     staffTraining,
+    invoiceHolds,
   } = useApp();
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -93,6 +94,27 @@ export default function Routes() {
     setEditing(null);
   };
   const f = (k) => (e) => setForm((p) => ({ ...p, [k]: e.target.value }));
+
+  // After a new PO or rate: if this route has months on hold, offer to go
+  // and invoice them (Invoices → Not invoiced, just this route). Holds are
+  // only released when each invoice is actually generated.
+  const offerHeldMonths = async (route, what) => {
+    const held = invoiceHolds
+      .filter((h) => h.routeId === route.id && h.status === "on_hold")
+      .sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month));
+    if (held.length === 0) return;
+    const list = held
+      .map((h) => `${MONTHS_SHORT[h.month]} ${h.year}`)
+      .join(", ");
+    const n = held.length;
+    const ok = await showConfirm({
+      title: `Route ${cleanNum(route.number)} has ${n} month${n === 1 ? "" : "s"} on hold`,
+      message: `${list} ${n === 1 ? "is" : "are"} waiting to be invoiced. The ${what} is saved. Invoice ${n === 1 ? "it" : "them"} now?`,
+      type: "info",
+      confirmLabel: "Invoice now",
+    });
+    if (ok) navigate("/invoices", { state: { holdRouteId: route.id } });
+  };
 
   const save = async () => {
     if (!form.number || !form.name) return;
@@ -151,6 +173,18 @@ export default function Routes() {
     );
     toast.success(editing ? "Route updated." : "Route saved.");
     close();
+    // A new PO or rate may mean held months can now be invoiced
+    if (
+      editing &&
+      (record.poNumber !== (editing.poNumber || "") ||
+        record.dailyRate !== (Number(editing.dailyRate) || 0) ||
+        record.paDailyRate !== (Number(editing.paDailyRate) || 0))
+    ) {
+      offerHeldMonths(
+        record,
+        record.poNumber !== (editing.poNumber || "") ? "new PO" : "new rate",
+      );
+    }
   };
 
   const del = async (id) => {
@@ -206,6 +240,7 @@ export default function Routes() {
       ),
     );
     setShowPOModal(false);
+    offerHeldMonths(poRoute, "new PO");
   };
 
   const filtered = routes.filter((r) => {
