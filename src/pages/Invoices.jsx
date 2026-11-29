@@ -82,6 +82,9 @@ export default function Invoices() {
   const [parseErr, setParseErr] = useState("");
   const [preview, setPreview] = useState(null);
   const [showGen, setShowGen] = useState(false);
+  // Set when the generator is opened from the Not invoiced grid: only that
+  // route is shown and generated. null = the normal all-routes generator.
+  const [genFocusId, setGenFocusId] = useState(null);
   const [genMonth, setGenMonth] = useState(currentMonth());
   const [genYear, setGenYear] = useState(currentYear());
   const [genDate, setGenDate] = useState(
@@ -146,11 +149,13 @@ export default function Invoices() {
       )
       .reduce((s, a) => s + (a.daysValue ?? 1), 0);
 
-  const buildPreFill = (month, year) => {
+  const buildPreFill = (month, year, onlyRouteId = null) => {
     const days = {};
     const bandDays = {};
     routes
-      .filter((r) => r.active && !r.suspended)
+      .filter((r) =>
+        onlyRouteId ? r.id === onlyRouteId : r.active && !r.suspended,
+      )
       .forEach((r) => {
         const datedBand = (r.rateBands || []).find(
           (b) => !b.isAdditive && b.effectiveFrom,
@@ -628,15 +633,21 @@ export default function Invoices() {
     setGenStartNum(nextInvoiceNum(rid));
     setGenMonth(month);
     setGenYear(year);
-    const { days, bandDays } = buildPreFill(month, year);
-    // Only this route — the others stay empty so nothing else is generated
-    setGenDays(days[route.id] ? { [route.id]: days[route.id] } : {});
-    setGenBandDays(
-      bandDays[route.id] ? { [route.id]: bandDays[route.id] } : {},
-    );
+    // Only this route is shown and filled in
+    const { days, bandDays } = buildPreFill(month, year, route.id);
+    setGenFocusId(route.id);
+    setGenDays(days);
+    setGenBandDays(bandDays);
     setGenNotes({});
     setShowGen(true);
   };
+
+  // Routes listed in the generator: just the focused one (even if it has
+  // since ended), or every active route
+  const genRoutes = genFocusId
+    ? routes.filter((r) => r.id === genFocusId)
+    : routes.filter((r) => r.active && !r.suspended);
+  const genFocusRoute = genFocusId ? genRoutes[0] : null;
 
   // From the grid: show that invoice in the list
   const viewInvoice = (inv) => {
@@ -671,6 +682,7 @@ export default function Invoices() {
                 setGenRecipientId(rid);
                 setGenStartNum(nextInvoiceNum(rid));
                 const { days, bandDays } = buildPreFill(genMonth, genYear);
+                setGenFocusId(null);
                 setGenDays(days);
                 setGenBandDays(bandDays);
                 setGenNotes({});
@@ -1099,11 +1111,39 @@ export default function Invoices() {
 
       {showGen && (
         <Modal
-          title="Generate invoices"
+          title={
+            genFocusRoute
+              ? `Generate invoice · Route ${cleanNum(genFocusRoute.number)}`
+              : "Generate invoices"
+          }
           onClose={() => setShowGen(false)}
           size="lg"
         >
           <div className="space-y-4">
+            {genFocusRoute && (
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:justify-between rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 px-3 py-2.5 text-sm">
+                <span className="text-blue-800 dark:text-blue-300">
+                  Only{" "}
+                  <b>
+                    Route {cleanNum(genFocusRoute.number)} · {MONTHS[genMonth]}{" "}
+                    {genYear}
+                  </b>{" "}
+                  will be invoiced.
+                </span>
+                <button
+                  type="button"
+                  className="btn-ghost text-xs self-start sm:self-auto"
+                  onClick={() => {
+                    const { days, bandDays } = buildPreFill(genMonth, genYear);
+                    setGenFocusId(null);
+                    setGenDays(days);
+                    setGenBandDays(bandDays);
+                  }}
+                >
+                  Show all routes
+                </button>
+              </div>
+            )}
             {billingRecipients.length > 0 && (
               <FormField label="Bill to">
                 <select
@@ -1134,7 +1174,11 @@ export default function Invoices() {
                   onChange={(e) => {
                     const m = Number(e.target.value);
                     setGenMonth(m);
-                    const { days, bandDays } = buildPreFill(m, genYear);
+                    const { days, bandDays } = buildPreFill(
+                      m,
+                      genYear,
+                      genFocusId,
+                    );
                     setGenDays(days);
                     setGenBandDays(bandDays);
                   }}
@@ -1153,7 +1197,11 @@ export default function Invoices() {
                   onChange={(e) => {
                     const y = Number(e.target.value);
                     setGenYear(y);
-                    const { days, bandDays } = buildPreFill(genMonth, y);
+                    const { days, bandDays } = buildPreFill(
+                      genMonth,
+                      y,
+                      genFocusId,
+                    );
                     setGenDays(days);
                     setGenBandDays(bandDays);
                   }}
@@ -1188,192 +1236,191 @@ export default function Invoices() {
             </FormField>
 
             <div className="pt-1 border-t border-gray-100 dark:border-gray-700">
-              <p className="label mb-3">Active routes — enter days worked</p>
-              {routes.filter((r) => r.active && !r.suspended).length === 0 ? (
+              <p className="label mb-3">
+                {genFocusRoute
+                  ? "Days worked"
+                  : "Active routes — enter days worked"}
+              </p>
+              {genRoutes.length === 0 ? (
                 <p className="text-sm text-gray-400 dark:text-gray-500">
                   No active routes. Add routes first.
                 </p>
               ) : (
                 <div className="space-y-2">
-                  {routes
-                    .filter((r) => r.active && !r.suspended)
-                    .map((r) => (
-                      <div
-                        key={r.id}
-                        className="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg space-y-2"
-                      >
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                              Route {cleanNum(r.number)} — {r.name}
-                            </p>
-                            <p className="muted">PO: {r.poNumber || "—"}</p>
-                          </div>
-                          {(!r.rateBands || r.rateBands.length === 0) && (
-                            <div className="space-y-1.5 w-full">
-                              <div className="flex items-center gap-3">
-                                <div className="text-right">
-                                  <input
-                                    className="input w-20 text-center"
-                                    type="number"
-                                    min="0"
-                                    placeholder="Days"
-                                    value={genDays[r.id] || ""}
-                                    onChange={(e) =>
-                                      setGenDays((p) => ({
-                                        ...p,
-                                        [r.id]: e.target.value,
-                                      }))
-                                    }
-                                  />
-                                  {(() => {
-                                    const attDays = getAttendanceDays(
-                                      r.id,
-                                      genMonth,
-                                      genYear,
-                                    );
-                                    return attDays > 0 ? (
-                                      <p className="text-[10px] text-blue-600 dark:text-blue-400 mt-0.5">
-                                        📋 {attDays}d from register
-                                      </p>
-                                    ) : null;
-                                  })()}
-                                </div>
-                                <span className="text-sm font-medium text-gray-700 dark:text-gray-300 w-24 text-right">
-                                  {genDays[r.id]
-                                    ? fmt(Number(genDays[r.id]) * r.dailyRate)
-                                    : "—"}
-                                </span>
-                              </div>
-                              {/* Partial month note — shown when days look fewer than expected */}
-                              <input
-                                className="input text-xs py-1"
-                                value={genNotes[r.id] || ""}
-                                onChange={(e) =>
-                                  setGenNotes((p) => ({
-                                    ...p,
-                                    [r.id]: e.target.value,
-                                  }))
-                                }
-                                placeholder="Note (optional) e.g. Route cancelled from 15th — 8 days only"
-                              />
-                            </div>
-                          )}
+                  {genRoutes.map((r) => (
+                    <div
+                      key={r.id}
+                      className="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg space-y-2"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
+                            Route {cleanNum(r.number)} — {r.name}
+                          </p>
+                          <p className="muted">PO: {r.poNumber || "—"}</p>
                         </div>
-                        {r.rateBands?.length > 0 &&
-                          (() => {
-                            const additiveBands = r.rateBands.filter(
-                              (b) => b.isAdditive,
-                            );
-                            const replacementBands = r.rateBands.filter(
-                              (b) => !b.isAdditive,
-                            );
-                            const allAdditive =
-                              replacementBands.length === 0 &&
-                              additiveBands.length > 0;
-                            const hasDatedReplacement = replacementBands.some(
-                              (b) => b.effectiveFrom,
-                            );
-                            const datedBand = replacementBands.find(
-                              (b) => b.effectiveFrom,
-                            );
-                            return (
-                              <div className="space-y-1.5 pt-1">
-                                {(allAdditive ||
-                                  replacementBands.length > 0) && (
-                                  <div className="flex items-center gap-3">
-                                    <span className="text-xs text-gray-600 dark:text-gray-400 flex-1">
-                                      {hasDatedReplacement
-                                        ? `Before ${new Date(datedBand.effectiveFrom).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} (${fmt(r.dailyRate)}/day)`
-                                        : `Standard run (${fmt(r.dailyRate)}/day)`}
-                                    </span>
-                                    <div className="text-right">
-                                      <input
-                                        className="input w-20 text-center"
-                                        type="number"
-                                        min="0"
-                                        placeholder="Days"
-                                        value={genDays[r.id] || ""}
-                                        onChange={(e) =>
-                                          setGenDays((p) => ({
-                                            ...p,
-                                            [r.id]: e.target.value,
-                                          }))
-                                        }
-                                      />
-                                      {(() => {
-                                        const attDays = getAttendanceDays(
-                                          r.id,
-                                          genMonth,
-                                          genYear,
-                                        );
-                                        return attDays > 0 ? (
-                                          <p className="text-[10px] text-blue-600 dark:text-blue-400 mt-0.5">
-                                            📋 {attDays}d from register
-                                          </p>
-                                        ) : null;
-                                      })()}
-                                    </div>
-                                    <span className="text-sm font-medium text-gray-700 dark:text-gray-300 w-24 text-right">
-                                      {genDays[r.id]
-                                        ? fmt(
-                                            Number(genDays[r.id]) * r.dailyRate,
-                                          )
-                                        : "—"}
-                                    </span>
-                                  </div>
-                                )}
-                                {/* All rate bands */}
-                                {r.rateBands.map((b) => (
-                                  <div
-                                    key={b.id}
-                                    className="flex items-center gap-3"
-                                  >
-                                    <span
-                                      className={`text-xs flex-1 truncate ${b.isAdditive ? "text-green-600 dark:text-green-400" : "text-gray-600 dark:text-gray-400"}`}
-                                    >
-                                      {b.isAdditive ? "+ " : ""}
-                                      {b.description}
-                                      {b.isAdditive && (
-                                        <span className="ml-1 text-[10px] bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 px-1 rounded">
-                                          add-on
-                                        </span>
-                                      )}
-                                    </span>
-                                    <span className="text-xs text-gray-500 dark:text-gray-400 w-20 text-right">
-                                      {fmt(b.wsccRate)}/day
-                                    </span>
+                        {(!r.rateBands || r.rateBands.length === 0) && (
+                          <div className="space-y-1.5 w-full">
+                            <div className="flex items-center gap-3">
+                              <div className="text-right">
+                                <input
+                                  className="input w-20 text-center"
+                                  type="number"
+                                  min="0"
+                                  placeholder="Days"
+                                  value={genDays[r.id] || ""}
+                                  onChange={(e) =>
+                                    setGenDays((p) => ({
+                                      ...p,
+                                      [r.id]: e.target.value,
+                                    }))
+                                  }
+                                />
+                                {(() => {
+                                  const attDays = getAttendanceDays(
+                                    r.id,
+                                    genMonth,
+                                    genYear,
+                                  );
+                                  return attDays > 0 ? (
+                                    <p className="text-[10px] text-blue-600 dark:text-blue-400 mt-0.5">
+                                      📋 {attDays}d from register
+                                    </p>
+                                  ) : null;
+                                })()}
+                              </div>
+                              <span className="text-sm font-medium text-gray-700 dark:text-gray-300 w-24 text-right">
+                                {genDays[r.id]
+                                  ? fmt(Number(genDays[r.id]) * r.dailyRate)
+                                  : "—"}
+                              </span>
+                            </div>
+                            {/* Partial month note — shown when days look fewer than expected */}
+                            <input
+                              className="input text-xs py-1"
+                              value={genNotes[r.id] || ""}
+                              onChange={(e) =>
+                                setGenNotes((p) => ({
+                                  ...p,
+                                  [r.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="Note (optional) e.g. Route cancelled from 15th — 8 days only"
+                            />
+                          </div>
+                        )}
+                      </div>
+                      {r.rateBands?.length > 0 &&
+                        (() => {
+                          const additiveBands = r.rateBands.filter(
+                            (b) => b.isAdditive,
+                          );
+                          const replacementBands = r.rateBands.filter(
+                            (b) => !b.isAdditive,
+                          );
+                          const allAdditive =
+                            replacementBands.length === 0 &&
+                            additiveBands.length > 0;
+                          const hasDatedReplacement = replacementBands.some(
+                            (b) => b.effectiveFrom,
+                          );
+                          const datedBand = replacementBands.find(
+                            (b) => b.effectiveFrom,
+                          );
+                          return (
+                            <div className="space-y-1.5 pt-1">
+                              {(allAdditive || replacementBands.length > 0) && (
+                                <div className="flex items-center gap-3">
+                                  <span className="text-xs text-gray-600 dark:text-gray-400 flex-1">
+                                    {hasDatedReplacement
+                                      ? `Before ${new Date(datedBand.effectiveFrom).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} (${fmt(r.dailyRate)}/day)`
+                                      : `Standard run (${fmt(r.dailyRate)}/day)`}
+                                  </span>
+                                  <div className="text-right">
                                     <input
                                       className="input w-20 text-center"
                                       type="number"
                                       min="0"
                                       placeholder="Days"
-                                      value={genBandDays[r.id]?.[b.id] || ""}
+                                      value={genDays[r.id] || ""}
                                       onChange={(e) =>
-                                        setGenBandDays((p) => ({
+                                        setGenDays((p) => ({
                                           ...p,
-                                          [r.id]: {
-                                            ...(p[r.id] || {}),
-                                            [b.id]: e.target.value,
-                                          },
+                                          [r.id]: e.target.value,
                                         }))
                                       }
                                     />
-                                    <span className="text-sm font-medium text-gray-700 dark:text-gray-300 w-24 text-right">
-                                      {genBandDays[r.id]?.[b.id]
-                                        ? fmt(
-                                            Number(genBandDays[r.id][b.id]) *
-                                              Number(b.wsccRate),
-                                          )
-                                        : "—"}
-                                    </span>
+                                    {(() => {
+                                      const attDays = getAttendanceDays(
+                                        r.id,
+                                        genMonth,
+                                        genYear,
+                                      );
+                                      return attDays > 0 ? (
+                                        <p className="text-[10px] text-blue-600 dark:text-blue-400 mt-0.5">
+                                          📋 {attDays}d from register
+                                        </p>
+                                      ) : null;
+                                    })()}
                                   </div>
-                                ))}
-                              </div>
-                            );
-                          })()}
-                      </div>
-                    ))}
+                                  <span className="text-sm font-medium text-gray-700 dark:text-gray-300 w-24 text-right">
+                                    {genDays[r.id]
+                                      ? fmt(Number(genDays[r.id]) * r.dailyRate)
+                                      : "—"}
+                                  </span>
+                                </div>
+                              )}
+                              {/* All rate bands */}
+                              {r.rateBands.map((b) => (
+                                <div
+                                  key={b.id}
+                                  className="flex items-center gap-3"
+                                >
+                                  <span
+                                    className={`text-xs flex-1 truncate ${b.isAdditive ? "text-green-600 dark:text-green-400" : "text-gray-600 dark:text-gray-400"}`}
+                                  >
+                                    {b.isAdditive ? "+ " : ""}
+                                    {b.description}
+                                    {b.isAdditive && (
+                                      <span className="ml-1 text-[10px] bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 px-1 rounded">
+                                        add-on
+                                      </span>
+                                    )}
+                                  </span>
+                                  <span className="text-xs text-gray-500 dark:text-gray-400 w-20 text-right">
+                                    {fmt(b.wsccRate)}/day
+                                  </span>
+                                  <input
+                                    className="input w-20 text-center"
+                                    type="number"
+                                    min="0"
+                                    placeholder="Days"
+                                    value={genBandDays[r.id]?.[b.id] || ""}
+                                    onChange={(e) =>
+                                      setGenBandDays((p) => ({
+                                        ...p,
+                                        [r.id]: {
+                                          ...(p[r.id] || {}),
+                                          [b.id]: e.target.value,
+                                        },
+                                      }))
+                                    }
+                                  />
+                                  <span className="text-sm font-medium text-gray-700 dark:text-gray-300 w-24 text-right">
+                                    {genBandDays[r.id]?.[b.id]
+                                      ? fmt(
+                                          Number(genBandDays[r.id][b.id]) *
+                                            Number(b.wsccRate),
+                                        )
+                                      : "—"}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        })()}
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -1391,20 +1438,17 @@ export default function Invoices() {
               disabled={
                 generating ||
                 !genStartNum ||
-                routes.filter(
+                genRoutes.filter(
                   (r) =>
-                    r.active &&
-                    !r.suspended &&
-                    (genDays[r.id] ||
-                      Object.keys(genBandDays[r.id] || {}).length > 0),
+                    genDays[r.id] ||
+                    Object.keys(genBandDays[r.id] || {}).length > 0,
                 ).length === 0
               }
               onClick={async () => {
-                const toGenerate = routes.filter(
+                const toGenerate = genRoutes.filter(
                   (r) =>
-                    r.active &&
-                    (genDays[r.id] ||
-                      Object.keys(genBandDays[r.id] || {}).length > 0),
+                    genDays[r.id] ||
+                    Object.keys(genBandDays[r.id] || {}).length > 0,
                 );
                 const newInvoices = [];
 
