@@ -15,8 +15,8 @@ import {
   currentYear,
   cleanNum,
   getAllocAmountForStaff,
-  getAllocTotalCost,
 } from "../lib/utils";
+import { getMonthMoney } from "../lib/money";
 
 // const cleanNum = (n) =>
 //   String(n || "")
@@ -75,16 +75,20 @@ export default function Dashboard() {
   });
 
   const mi = invoices.filter((x) => x.month === month && x.year === year);
-  const invoiced = mi.reduce((s, x) => s + (x.total || 0), 0);
-  const received = mi.reduce((s, x) => s + (x.paidAmount || 0), 0);
-  const outstanding = invoiced - received;
-  const vatCollected = mi.reduce((s, x) => s + (x.vat || 0), 0);
-  const mp = payments.filter((p) => p.month === month && p.year === year);
-  const cost = mp.reduce((s, p) => s + p.amount, 0);
-  const vatRate = settings?.vatRate || 20;
-  const netReceived = received / (1 + vatRate / 100);
-  const profit = netReceived - cost;
-  const unpaid = mi.filter((x) => x.status !== "paid");
+  // The month's money — same calculation as Reports and Month Close
+  const money = getMonthMoney({
+    month,
+    year,
+    invoices,
+    remittances,
+    allocations,
+    payments,
+  });
+  const fmtShort = (d) =>
+    d?.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  const unpaid = mi.filter(
+    (x) => x.status !== "paid" && !x.isRevised && x.type !== "credit_note",
+  );
   // Routes with invoices this month but no allocation
   const missingAllocations = mi.filter(
     (inv) =>
@@ -201,32 +205,96 @@ export default function Dashboard() {
         {/* KPIs */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           <MetricCard
-            label="Total invoiced"
-            value={fmt(invoiced)}
+            label="Invoiced"
+            value={fmt(money.invoicedGross)}
             color="blue"
+            sub={`incl. VAT · ${money.invoiceCount} invoice${money.invoiceCount === 1 ? "" : "s"}${money.creditTotal > 0 ? ` · −${fmt(money.creditTotal)} credit` : ""}`}
           />
           <MetricCard
             label={`Received (${clientLabel})`}
-            value={fmt(received)}
+            value={fmt(money.received)}
             color="green"
+            sub={
+              money.invoicedGross > 0
+                ? `${Math.round((money.received / money.invoicedGross) * 100)}% of invoiced`
+                : undefined
+            }
           />
           <MetricCard
-            label="Outstanding"
-            value={fmt(outstanding)}
-            color={outstanding > 0 ? "amber" : "gray"}
+            label="Still to come"
+            value={fmt(money.stillToCome)}
+            color={
+              money.stillToCome <= 0.01
+                ? "gray"
+                : money.overdue
+                  ? "red"
+                  : "amber"
+            }
+            sub={
+              money.stillToCome <= 0.01
+                ? "All received"
+                : money.expectedBy
+                  ? money.overdue
+                    ? `Overdue — expected by ${fmtShort(money.expectedBy)}`
+                    : `Expected by about ${fmtShort(money.expectedBy)}`
+                  : undefined
+            }
           />
-          <MetricCard label="Staff paid" value={fmt(cost)} />
           <MetricCard
-            label="Net profit"
-            value={fmt(profit)}
-            color={profit >= 0 ? "green" : "red"}
-            sub="ex-VAT"
+            label="Staff cost earned"
+            value={fmt(money.staffCost)}
+            sub={`Paid ${fmt(money.staffPaid)} · owed ${fmt(money.staffStillOwed)}`}
           />
           <MetricCard
-            label="VAT collected"
-            value={fmt(vatCollected)}
+            label="Earned profit"
+            value={fmt(money.earnedProfit)}
+            color={money.earnedProfit >= 0 ? "green" : "red"}
+            sub={`${money.margin != null ? `${money.margin}% · ` : ""}ex-VAT, after staff`}
+          />
+          <MetricCard
+            label="VAT invoiced"
+            value={fmt(money.vatInvoiced)}
             color="blue"
+            sub="Due to HMRC when WSCC pays"
           />
+        </div>
+
+        {/* What we've kept so far, and this month's bank movement */}
+        <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-gray-600 dark:text-gray-300">
+          <span>
+            Kept so far:{" "}
+            <b
+              className={
+                money.keptSoFar >= 0
+                  ? "text-green-700 dark:text-green-400"
+                  : "text-red-600 dark:text-red-400"
+              }
+            >
+              {fmt(money.keptSoFar)}
+            </b>
+            {!money.complete && (
+              <span className="text-gray-500 dark:text-gray-400">
+                {" "}
+                ({fmt(money.earnedProfit)} when everything's in and paid)
+              </span>
+            )}
+          </span>
+          <span>
+            Bank in {MONTHS_SHORT[month]}:{" "}
+            <b className="text-green-700 dark:text-green-400">
+              +{fmt(money.cashIn)}
+            </b>{" "}
+            in ·{" "}
+            <b className="text-gray-900 dark:text-gray-100">
+              −{fmt(money.cashOut)}
+            </b>{" "}
+            out to staff
+          </span>
+          {money.usualDaysToPay != null && (
+            <span className="text-gray-500 dark:text-gray-400">
+              {clientLabel} usually pays in {money.usualDaysToPay} days
+            </span>
+          )}
         </div>
 
         {/* Not invoiced / on hold — money not yet claimed */}
@@ -805,40 +873,14 @@ export default function Dashboard() {
           </div>
 
           {(() => {
-            // Expected from WSCC this month (unpaid invoices)
-            const expectedFromWSCC = mi.reduce(
-              (s, x) => s + ((x.total || 0) - (x.paidAmount || 0)),
-              0,
-            );
-            const alreadyReceived = mi.reduce(
-              (s, x) => s + (x.paidAmount || 0),
-              0,
-            );
-            const vatRate = settings?.vatRate || 20;
-
-            // Staff owed this month from allocations
-            const monthAllocs = allocations.filter(
-              (a) => a.month === month && a.year === year,
-            );
-            const totalOwedStaff = monthAllocs.reduce(
-              (s, a) => s + getAllocTotalCost(a),
-              0,
-            );
-
-            // Staff already paid this month
-            const alreadyPaidStaff = payments
-              .filter((p) => p.month === month && p.year === year)
-              .reduce((s, p) => s + p.amount, 0);
-
-            const stillOwedStaff = Math.max(
-              0,
-              totalOwedStaff - alreadyPaidStaff,
-            );
-
-            // Net position — what's left after paying remaining staff from expected WSCC
-            const netPosition =
-              (alreadyReceived + expectedFromWSCC) / (1 + vatRate / 100) -
-              totalOwedStaff;
+            // Same figures as the cards above (lib/money.js)
+            const expectedFromWSCC = money.stillToCome;
+            const alreadyReceived = money.received;
+            const totalOwedStaff = money.staffCost;
+            const alreadyPaidStaff = money.staffPaid;
+            const stillOwedStaff = money.staffStillOwed;
+            // Earned profit: net income minus staff cost earned
+            const netPosition = money.earnedProfit;
             const canPayStaff = expectedFromWSCC >= stillOwedStaff;
 
             return (
@@ -926,7 +968,7 @@ export default function Dashboard() {
                 <div className="flex items-center justify-between pt-3 border-t border-gray-100 dark:border-gray-700">
                   <div>
                     <p className="text-xs text-gray-500 dark:text-gray-400">
-                      Net position (ex-VAT)
+                      Earned profit (ex-VAT)
                     </p>
                     <p
                       className={`text-lg font-semibold ${netPosition >= 0 ? "text-green-700 dark:text-green-400" : "text-red-600 dark:text-red-400"}`}
