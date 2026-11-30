@@ -7,10 +7,12 @@ import { CONFIG } from "../config";
 import { useApp } from "../context/AppContext";
 import { useNotes } from "../context/NotesContext";
 import { getExpectedSubmissions } from "../lib/monthStatus";
+import { dueReminders } from "../lib/notes";
 import { currentMonth, currentYear, MONTHS } from "../lib/utils";
 
 const NAV = [
   { to: "/dashboard", label: "Dashboard" },
+  { to: "/notes", label: "Notes" },
   { to: "/attendance", label: "Attendance" },
   { to: "/holidays", label: "Holiday Calendar" },
   { to: "/routes", label: "Routes" },
@@ -118,6 +120,7 @@ export default function Layout() {
     billingRecipients,
     allocations,
     staff,
+    notes,
   } = useApp();
   const { openNote } = useNotes();
   const location = useLocation();
@@ -173,7 +176,10 @@ export default function Layout() {
   const pendingSubmissions =
     submissions?.filter((s) => s.status === "submitted").length || 0;
   const logoUrl = settings?.logoUrl || CONFIG.logoUrl;
-  const alertCount = pendingCount + pendingSubmissions + missingInvoices;
+  // Notes whose "remind me on" date has come
+  const notesDue = dueReminders(notes || []).length;
+  const alertCount =
+    pendingCount + pendingSubmissions + missingInvoices + notesDue;
 
   return (
     <div className="flex h-dvh overflow-hidden bg-gray-50 dark:bg-gray-950">
@@ -261,6 +267,14 @@ export default function Layout() {
               }
             >
               <span>{label}</span>
+              {label === "Notes" && notesDue > 0 && (
+                <span
+                  className="ml-1 bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center"
+                  title={`${notesDue} note reminder${notesDue !== 1 ? "s" : ""} due`}
+                >
+                  {notesDue}
+                </span>
+              )}
               {label === "Applications" && pendingCount > 0 && (
                 <span className="ml-1 bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center">
                   {pendingCount}
