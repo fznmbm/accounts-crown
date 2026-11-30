@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
 import { uid, fmt } from "../lib/utils";
 import DocumentUploader from "../components/DocumentUploader";
+import NoteCount from "../components/NoteCount";
 
 const TYPES = [
   { value: "driver", label: "Driver" },
@@ -253,6 +254,7 @@ export default function Staff() {
                         <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
                           {s.name}
                         </p>
+                        <NoteCount type="staff" item={s} />
                         {(() => {
                           const status = getComplianceStatus(s.id);
                           if (!status || status === "ok") return null;
