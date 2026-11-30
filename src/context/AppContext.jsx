@@ -856,6 +856,39 @@ const noteToDb = (n, uid) => {
   };
 };
 
+// A closed month (Month Close). Reopening keeps the row as "reopened".
+const monthCloseFromDb = (c) => ({
+  id: c.id,
+  month: c.month,
+  year: c.year,
+  status: c.status || "closed",
+  closedAt: c.closed_at || null,
+  closedBy: c.closed_by || "",
+  reason: c.reason || "",
+  outstanding: Array.isArray(c.outstanding) ? c.outstanding : [],
+  summary: c.summary || {},
+  reopenedAt: c.reopened_at || null,
+  reopenedBy: c.reopened_by || "",
+  reopenReason: c.reopen_reason || "",
+  createdAt: c.created_at,
+});
+const monthCloseToDb = (c, uid) => ({
+  id: c.id,
+  user_id: uid,
+  month: Number(c.month),
+  year: Number(c.year),
+  status: c.status || "closed",
+  closed_at: c.closedAt || null,
+  closed_by: c.closedBy || null,
+  reason: c.reason || null,
+  outstanding: c.outstanding || [],
+  summary: c.summary || {},
+  reopened_at: c.reopenedAt || null,
+  reopened_by: c.reopenedBy || null,
+  reopen_reason: c.reopenReason || null,
+  created_at: c.createdAt || Date.now(),
+});
+
 // ── Data helpers — all through the Supabase client, which refreshes the ──────
 // ── login token itself before each request ─────────────────────────────────
 const PAGE_SIZE = 1000; // Supabase returns at most 1,000 rows per request
@@ -1019,6 +1052,7 @@ export function AppProvider({ children }) {
   const [staffCharges, setRawStaffCharges] = useState([]);
   const [invoiceHolds, setRawInvoiceHolds] = useState([]);
   const [notes, setRawNotes] = useState([]);
+  const [monthCloses, setRawMonthCloses] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // ── Save indicator state (shown in the header by Layout) ──────────────────
@@ -1122,17 +1156,19 @@ export function AppProvider({ children }) {
         setRawHolidays((hol.data || []).map(holidayFromDb));
         if (hol.error) console.error("school_holidays:", hol.error);
 
-        const [lic, trn, tok, sub, app, br, chg, hld, nts] = await Promise.all([
-          fetchAll("staff_licences", "user_id", uid),
-          fetchAll("staff_training", "user_id", uid),
-          fetchAll("staff_portal_tokens", "user_id", uid),
-          fetchAll("staff_invoice_submissions", "user_id", uid),
-          fetchAll("staff_applications", "target_user_id", uid),
-          fetchAll("billing_recipients", "owner_user_id", uid),
-          fetchAll("staff_charges", "user_id", uid),
-          fetchAll("invoice_holds", "user_id", uid),
-          fetchAll("notes", "user_id", uid),
-        ]);
+        const [lic, trn, tok, sub, app, br, chg, hld, nts, mcl] =
+          await Promise.all([
+            fetchAll("staff_licences", "user_id", uid),
+            fetchAll("staff_training", "user_id", uid),
+            fetchAll("staff_portal_tokens", "user_id", uid),
+            fetchAll("staff_invoice_submissions", "user_id", uid),
+            fetchAll("staff_applications", "target_user_id", uid),
+            fetchAll("billing_recipients", "owner_user_id", uid),
+            fetchAll("staff_charges", "user_id", uid),
+            fetchAll("invoice_holds", "user_id", uid),
+            fetchAll("notes", "user_id", uid),
+            fetchAll("month_closes", "user_id", uid),
+          ]);
         setRawStaffLicences(
           (lic.data || [])
             .map(staffLicenceFromDb)
@@ -1167,6 +1203,10 @@ export function AppProvider({ children }) {
         if (hld.error) console.error("invoice_holds:", hld.error);
         setRawNotes((nts.data || []).map(noteFromDb).sort(byCreatedAsc));
         if (nts.error) console.error("notes:", nts.error);
+        setRawMonthCloses(
+          (mcl.data || []).map(monthCloseFromDb).sort(byCreatedAsc),
+        );
+        if (mcl.error) console.error("month_closes:", mcl.error);
 
         if (r.error) console.error("routes:", r.error);
         if (inv.error) console.error("invoices:", inv.error);
@@ -1197,6 +1237,7 @@ export function AppProvider({ children }) {
           deductions: chg,
           "invoice holds": hld,
           notes: nts,
+          "month closes": mcl,
         })
           .filter(([, res]) => res.error)
           .map(([name]) => name);
@@ -1307,6 +1348,7 @@ export function AppProvider({ children }) {
     staffCharges,
     invoiceHolds,
     notes,
+    monthCloses,
   };
 
   // Builds a setter for one table. Returns true when saved, false on failure.
@@ -1518,6 +1560,14 @@ export function AppProvider({ children }) {
     setRawNotes,
     { entity: "note", sort: byCreatedAsc },
   );
+  const setMonthCloses = makeSetter(
+    "monthCloses",
+    "month_closes",
+    monthCloseToDb,
+    monthCloseFromDb,
+    setRawMonthCloses,
+    { entity: "month", sort: byCreatedAsc },
+  );
 
   const saveStaff = makeSetter(
     "staff",
@@ -1676,6 +1726,8 @@ export function AppProvider({ children }) {
         setInvoiceHolds,
         notes,
         setNotes,
+        monthCloses,
+        setMonthCloses,
       }}
     >
       {children}

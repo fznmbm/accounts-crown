@@ -1173,7 +1173,7 @@ begin
   delete from public.billing_recipients        where owner_user_id = demo_uid;
   delete from public.staff                     where user_id = demo_uid;
   delete from public.settings                  where user_id = demo_uid;
-
+  delete from public.month_closes              where user_id = demo_uid;
   -- Settings
   insert into public.settings (id, user_id, data) values (
     demo_uid::text, demo_uid,
@@ -1429,3 +1429,49 @@ update public.invoices
    set type = 'credit_note'
  where type = 'invoice'
    and (invoice_number ilike 'CN-%' or total < 0);
+
+
+-- ============================================================
+-- 19. UPDATE 2026-11-30 — month close (P1-01 to P1-04)
+-- One row per closed month: who closed it and when, the reason if
+-- anything was still outstanding, what was outstanding, and a summary of
+-- the month's figures at that moment. Reopening keeps the row (status
+-- 'reopened') so the history stays. Safe to run more than once.
+-- Add to ALL THREE master files and run on every live database.
+-- ============================================================
+
+create table if not exists public.month_closes (
+  id             text primary key default gen_random_uuid()::text,
+  user_id        uuid not null,
+  month          int  not null check (month between 0 and 11),
+  year           int  not null check (year between 2020 and 2100),
+  status         text not null default 'closed'
+                 check (status in ('closed','reopened')),
+  closed_at      bigint,
+  closed_by      text,
+  reason         text,                               -- when closed with items outstanding
+  outstanding    jsonb not null default '[]'::jsonb, -- what was still open at close
+  summary        jsonb not null default '{}'::jsonb, -- the month's figures at close
+  reopened_at    bigint,
+  reopened_by    text,
+  reopen_reason  text,
+  created_at     bigint not null default (extract(epoch from now()) * 1000)::bigint,
+  updated_at     timestamptz not null default now(),
+  created_by     uuid default auth.uid(),
+  updated_by     uuid
+);
+
+create unique index if not exists month_closes_user_period_uidx
+  on public.month_closes (user_id, year, month);
+
+alter table public.month_closes enable row level security;
+drop policy if exists data_access on public.month_closes;
+create policy data_access on public.month_closes
+  for all to authenticated
+  using ((user_id = auth.uid()) or is_workspace_member(user_id))
+  with check ((user_id = auth.uid()) or is_workspace_member(user_id));
+
+drop trigger if exists trg_stamp_row on public.month_closes;
+create trigger trg_stamp_row
+  before insert or update on public.month_closes
+  for each row execute function public.stamp_row();

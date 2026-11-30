@@ -1,0 +1,430 @@
+// ── Month Close ──────────────────────────────────────────────────────────────
+// The 7 steps of a month, what's still to sort out, and which earlier months
+// are still open. Used by the Month Close page (and later the Dashboard), so
+// they always agree. Built on the shared rules in invoiceGaps, monthStatus,
+// money and notes.
+//
+// Steps (agreed in the audit plan, 30 Nov 2026):
+//  1 Attendance        every active route has a register (never August)
+//  2 Allocations       every route that ran has an allocation
+//  3 WSCC invoices     nothing worked-but-not-invoiced (holds allowed, listed)
+//  4 Submissions       nobody to chase, nothing left to record
+//  5 Reconcile         submissions match allocations (within £1)
+//  6 WSCC paid         everything invoiced has been received
+//  7 Staff paid        nobody still owed for the month
+// Important notes for the month must be ticked as read before closing.
+
+import { MONTHS, MONTHS_SHORT, cleanNum, fmt } from "./utils";
+import { getInvoiceGaps, HOLD_REASONS } from "./invoiceGaps";
+import { getExpectedSubmissions, getPayables } from "./monthStatus";
+import { getMonthMoney } from "./money";
+import { notesFor, pk } from "./notes";
+
+const DAY = 86400000;
+
+/** The close record for a month, if it's closed (reopened ones don't count) */
+export const closeFor = (monthCloses = [], month, year) =>
+  monthCloses.find(
+    (c) => c.month === month && c.year === year && c.status === "closed",
+  ) || null;
+
+export const isMonthClosed = (monthCloses, month, year) =>
+  !!closeFor(monthCloses, month, year);
+
+const step = (key, label, link, done, total, extra = {}) => ({
+  key,
+  label,
+  link,
+  done,
+  total,
+  status:
+    total === 0
+      ? "none"
+      : done >= total
+        ? extra.warn
+          ? "warn"
+          : "done"
+        : "todo",
+  ...extra,
+});
+
+/**
+ * Everything about closing one month.
+ * Pass the arrays straight from useApp(); month is 0-11.
+ */
+export function getMonthClose({
+  month,
+  year,
+  routes = [],
+  attendance = [],
+  allocations = [],
+  invoices = [],
+  invoiceHolds = [],
+  submissions = [],
+  staff = [],
+  payments = [],
+  staffCharges = [],
+  remittances = [],
+  notes = [],
+  monthCloses = [],
+  mustSubmitTypes = null,
+  now = new Date(),
+}) {
+  const m = Number(month);
+  const y = Number(year);
+  const label = `${MONTHS[m]} ${y}`;
+  const exceptions = [];
+  // severity: "todo" blocks a clean close; "info" is listed but doesn't
+  const add = (stepKey, text, action, severity = "todo", kind = stepKey) =>
+    exceptions.push({ step: stepKey, kind, text, action, severity });
+
+  // ── 1–3 from the invoice-gap rules ─────────────────────────────────────
+  const gaps = getInvoiceGaps({
+    routes,
+    invoices,
+    attendance,
+    invoiceHolds,
+    months: [{ month: m, year: y }],
+    now: now.getTime(),
+  });
+  const cells = gaps.rows.map(({ route, cells: [c] }) => ({ route, ...c }));
+  const routeName = (r) => `Route ${cleanNum(r.number)}`;
+
+  // 1 Attendance
+  // Routes expected to have a register: those that have one this month,
+  // plus active routes flagged as missing one (from their first register on)
+  const hasRegister = (r) =>
+    attendance.some((a) => a.routeId === r.id && a.month === m && a.year === y);
+  const activeCells = cells.filter(
+    (c) =>
+      c.route.active &&
+      !c.route.suspended &&
+      (hasRegister(c.route) || c.status === "no_register"),
+  );
+  const noRegister = cells.filter((c) => c.status === "no_register");
+  noRegister.forEach((c) =>
+    add("attendance", `${routeName(c.route)} has no register`, {
+      label: "Open attendance",
+      to: "/attendance",
+    }),
+  );
+  const s1 =
+    m === 7
+      ? step("attendance", "Attendance", "/attendance", 0, 0, {
+          detail: "August — no school runs",
+        })
+      : step(
+          "attendance",
+          "Attendance",
+          "/attendance",
+          activeCells.length - noRegister.length,
+          activeCells.length,
+          {
+            detail: `${activeCells.length - noRegister.length} / ${activeCells.length} routes have a register`,
+          },
+        );
+
+  // 2 Allocations — every route that ran
+  const ran = cells.filter((c) => c.days > 0);
+  const hasAlloc = (r) =>
+    allocations.some(
+      (a) =>
+        a.month === m &&
+        a.year === y &&
+        (a.routeId === r.id || cleanNum(a.routeNumber) === cleanNum(r.number)),
+    );
+  const unallocated = ran.filter((c) => !hasAlloc(c.route));
+  unallocated.forEach((c) =>
+    add(
+      "allocations",
+      `${routeName(c.route)} ran ${c.days} day${c.days === 1 ? "" : "s"} but has no allocation`,
+      { label: "Open allocations", to: "/allocations" },
+    ),
+  );
+  const s2 = step(
+    "allocations",
+    "Allocations",
+    "/allocations",
+    ran.length - unallocated.length,
+    ran.length,
+    {
+      detail: `${ran.length - unallocated.length} / ${ran.length} routes that ran are allocated`,
+    },
+  );
+
+  // 3 WSCC invoices
+  const invoiced = cells.filter((c) => ["paid", "unpaid"].includes(c.status));
+  const missed = cells.filter((c) => c.status === "missed");
+  const held = cells.filter((c) => c.status === "hold");
+  missed.forEach((c) =>
+    add(
+      "invoices",
+      `${routeName(c.route)} worked but not invoiced (about ${fmt(c.estValue)} + VAT)`,
+      {
+        label: "Generate invoice",
+        to: "/invoices",
+        state: { holdRouteId: c.route.id },
+      },
+    ),
+  );
+  held.forEach((c) => {
+    const daysHeld = Math.floor(
+      (now.getTime() - (c.hold.createdAt || now.getTime())) / DAY,
+    );
+    add(
+      "invoices",
+      `${routeName(c.route)} on hold — ${HOLD_REASONS[c.hold.reason] || c.hold.reason} (${daysHeld} days)`,
+      {
+        label: "Open hold",
+        to: "/invoices",
+        state: { holdRouteId: c.route.id },
+      },
+      daysHeld > 30 ? "todo" : "info",
+      "hold",
+    );
+  });
+  const needInvoice = invoiced.length + missed.length + held.length;
+  const s3 = step(
+    "invoices",
+    "WSCC invoices",
+    "/invoices",
+    invoiced.length + held.length,
+    needInvoice,
+    {
+      warn: held.length > 0,
+      detail: [
+        `${invoiced.length} sent`,
+        held.length && `${held.length} on hold`,
+        missed.length && `${missed.length} missing`,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    },
+  );
+
+  // ── 4–5 staff submissions ──────────────────────────────────────────────
+  const subs = getExpectedSubmissions({
+    month: m,
+    year: y,
+    allocations,
+    staff,
+    submissions,
+    mustSubmitTypes,
+  });
+  const toDo = subs.people.filter(
+    (p) => p.needsChasing || (p.canRecordByOffice && !p.received),
+  );
+  toDo.forEach((p) =>
+    add(
+      "submissions",
+      p.needsChasing
+        ? `${p.name} hasn't submitted their invoice (${fmt(p.expectedAmount)})`
+        : `${p.name} — record their ${fmt(p.expectedAmount)} (no invoice needed)`,
+      {
+        label: p.needsChasing ? "Send reminder" : "Record",
+        to: "/invoice-submissions",
+      },
+    ),
+  );
+  const s4 = step(
+    "submissions",
+    "Staff submissions",
+    "/invoice-submissions",
+    subs.summary.expected - toDo.length,
+    subs.summary.expected,
+    {
+      detail: `${subs.summary.received} / ${subs.summary.expected} received`,
+    },
+  );
+
+  const withAmount = subs.people.filter(
+    (p) => p.received && p.submission && p.submission.invoiceAmount != null,
+  );
+  const mismatched = withAmount.filter(
+    (p) => Math.abs(Number(p.submission.invoiceAmount) - p.expectedAmount) > 1,
+  );
+  mismatched.forEach((p) =>
+    add(
+      "reconcile",
+      `${p.name} submitted ${fmt(p.submission.invoiceAmount)}, allocations say ${fmt(p.expectedAmount)}`,
+      { label: "Check", to: "/invoice-submissions" },
+    ),
+  );
+  const s5 = step(
+    "reconcile",
+    "Reconcile",
+    "/invoice-submissions",
+    withAmount.length - mismatched.length,
+    withAmount.length,
+    {
+      detail: mismatched.length
+        ? `${mismatched.length} submission${mismatched.length === 1 ? " differs" : "s differ"} from allocations`
+        : `${withAmount.length} submission${withAmount.length === 1 ? "" : "s"} match`,
+    },
+  );
+
+  // ── 6–7 money ───────────────────────────────────────────────────────────
+  const money = getMonthMoney({
+    month: m,
+    year: y,
+    invoices,
+    remittances,
+    allocations,
+    payments,
+    now,
+  });
+  invoices
+    .filter(
+      (i) =>
+        i.month === m &&
+        i.year === y &&
+        !i.isRevised &&
+        i.type !== "credit_note" &&
+        (Number(i.total) || 0) - (Number(i.paidAmount) || 0) > 0.01,
+    )
+    .forEach((i) =>
+      add(
+        "paid",
+        `Invoice #${i.invoiceNumber} (Route ${cleanNum(i.routeNumber)}) — ${fmt((Number(i.total) || 0) - (Number(i.paidAmount) || 0))} not received${money.overdue ? " · overdue" : ""}`,
+        { label: "View invoices", to: "/invoices" },
+        money.overdue ? "todo" : "info",
+      ),
+    );
+  const pct = (a, b) => (b > 0 ? Math.min(1, a / b) : 0);
+  const s6 = {
+    key: "paid",
+    label: "WSCC paid",
+    link: "/remittances",
+    progress: pct(money.received, money.invoicedGross),
+    status:
+      money.invoicedGross <= 0.01
+        ? "none"
+        : money.stillToCome <= 0.01
+          ? "done"
+          : "todo",
+    detail: `${fmt(money.received)} of ${fmt(money.invoicedGross)}`,
+  };
+
+  const pay = getPayables({
+    month: m,
+    year: y,
+    allocations,
+    staff,
+    payments,
+    staffCharges,
+  });
+  // People who earned this month and are still owed
+  const owed = pay.rows.filter((r) => r.earned > 0 && r.netToPay > 0.01);
+  owed.forEach((r) =>
+    add("staff", `${r.name} is owed ${fmt(r.netToPay)}`, {
+      label: "Record payment",
+      to: "/payments",
+    }),
+  );
+  const s7 = {
+    key: "staff",
+    label: "Staff paid",
+    link: "/payments",
+    progress: pct(money.staffPaid, money.staffCost),
+    status:
+      money.staffCost <= 0.01 ? "none" : owed.length === 0 ? "done" : "todo",
+    detail: `${fmt(money.staffPaid)} of ${fmt(money.staffCost)}${owed.length ? ` · ${owed.length} still owed` : ""}`,
+  };
+
+  // Progress for the count-based steps
+  [s1, s2, s3, s4, s5].forEach((s) => {
+    s.progress = s.total > 0 ? s.done / s.total : 0;
+  });
+  const steps = [s1, s2, s3, s4, s5, s6, s7];
+
+  // ── Notes (P1-20) ──────────────────────────────────────────────────────
+  const monthNotes = notesFor(notes, { month: m, year: y });
+  const importantUnread = monthNotes.filter(
+    (n) =>
+      n.priority === "important" && !(n.readMonths || []).includes(pk(y, m)),
+  );
+
+  const closed = closeFor(monthCloses, m, y);
+  const outstanding = exceptions.filter((e) => e.severity === "todo");
+  const allDone = steps.every((s) => s.status !== "todo");
+
+  return {
+    month: m,
+    year: y,
+    label,
+    steps,
+    exceptions,
+    outstanding: outstanding.length,
+    money,
+    notes: monthNotes,
+    importantUnread,
+    allDone,
+    // Can close straight away; otherwise a written reason is needed.
+    // Important notes must always be read first.
+    canClose: allDone && importantUnread.length === 0,
+    needsReason: !allDone,
+    blockedByNotes: importantUnread.length > 0,
+    closed,
+  };
+}
+
+/**
+ * Earlier months that aren't closed yet and still have something to sort
+ * out — the strip across the top of Month Close. Looks back up to 12
+ * complete months, never before the first month with any allocations or
+ * invoices. Newest last.
+ */
+export function getOpenMonths(data, { now = new Date(), back = 12 } = {}) {
+  const { allocations = [], invoices = [], monthCloses = [] } = data;
+  const keys = [
+    ...allocations.map((a) => pk(a.year, a.month)),
+    ...invoices.map((i) => pk(i.year, i.month)),
+  ].filter((k) => Number.isFinite(k));
+  if (keys.length === 0) return [];
+  const first = Math.min(...keys);
+  const thisMonth = pk(now.getFullYear(), now.getMonth());
+
+  const out = [];
+  for (let k = Math.max(first, thisMonth - back); k < thisMonth; k++) {
+    const month = k % 12;
+    const year = Math.floor(k / 12);
+    if (isMonthClosed(monthCloses, month, year)) continue;
+    const s = getMonthClose({ ...data, month, year, now });
+    out.push({
+      month,
+      year,
+      short: `${MONTHS_SHORT[month]} ${year}`,
+      outstanding: s.outstanding,
+      allDone: s.allDone,
+      summary: summarise(s),
+    });
+  }
+  return out;
+}
+
+// "1 invoice on hold · 3 submissions missing" — the strip's one-liner
+function summarise(s) {
+  const bits = [];
+  const count = (kind) => s.exceptions.filter((e) => e.kind === kind).length;
+  const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const missedInv = count("invoices");
+  const held = count("hold");
+  if (missedInv) bits.push(`${plural(missedInv, "invoice")} not sent`);
+  if (held) bits.push(`${plural(held, "invoice")} on hold`);
+  const sub = count("submissions");
+  if (sub) bits.push(`${plural(sub, "submission")} missing`);
+  if (s.money.stillToCome > 0.01)
+    bits.push(`${fmt(s.money.stillToCome)} still to come`);
+  const staffOwed = count("staff");
+  if (staffOwed) bits.push(`${plural(staffOwed, "person", "people")} to pay`);
+  const other =
+    s.outstanding -
+    s.exceptions.filter(
+      (e) =>
+        e.severity === "todo" &&
+        ["invoices", "hold", "submissions", "staff", "paid"].includes(e.kind),
+    ).length;
+  if (other > 0) bits.push(`${other} other to check`);
+  if (!bits.length && s.allDone) bits.push("ready to close");
+  return bits.join(" · ");
+}

@@ -27,6 +27,7 @@ import Applications from "./pages/Applications";
 import StaffPortal from "./pages/StaffPortal";
 import InvoiceSubmissions from "./pages/InvoiceSubmissions";
 import Notes from "./pages/Notes";
+import MonthClose from "./pages/MonthClose";
 import Signup from "./pages/Signup";
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
@@ -53,6 +54,7 @@ function ProtectedRoutes() {
               <Route path="staff-ledger" element={<StaffLedger />} />
               <Route path="audit" element={<AuditLog />} />
               <Route path="notes" element={<Notes />} />
+              <Route path="month-close" element={<MonthClose />} />
               <Route path="routes/:routeId/children" element={<Children />} />
               <Route path="attendance" element={<Attendance />} />
               <Route path="holidays" element={<HolidayCalendar />} />

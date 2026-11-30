@@ -12,6 +12,7 @@ import { currentMonth, currentYear, MONTHS } from "../lib/utils";
 
 const NAV = [
   { to: "/dashboard", label: "Dashboard" },
+  { to: "/month-close", label: "Month Close" },
   { to: "/notes", label: "Notes" },
   { to: "/attendance", label: "Attendance" },
   { to: "/holidays", label: "Holiday Calendar" },
