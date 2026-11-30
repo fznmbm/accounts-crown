@@ -17,6 +17,9 @@ import {
 } from "../lib/utils";
 import { categoryLabel } from "../components/DeductionsPanel";
 import { getExpectedSubmissions } from "../lib/monthStatus";
+import NotesInline from "../components/NotesInline";
+import { useNotes, useNoteContext } from "../context/NotesContext";
+import { makeLink, notesFor } from "../lib/notes";
 
 const periodKey = (m, y) => Number(y) * 12 + Number(m);
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -39,7 +42,9 @@ export default function StaffLedger() {
     submissions = [],
     staffCharges = [],
     settings = {},
+    notes = [],
   } = useApp();
+  const { showNotesFor } = useNotes();
   const [selected, setSelected] = useState(null); // person key
   const [yearF, setYearF] = useState(() => {
     const s = localStorage.getItem("ledger_year");
@@ -237,6 +242,24 @@ export default function StaffLedger() {
     ? summaries.find((s) => s.key === selected)
     : null;
   const ledger = selected ? getLedger(selected) : [];
+
+  // Notes: + Note / N start with this person linked; months with notes
+  // for them get a 📝 on their ledger line
+  const selectedStaff = selected?.startsWith("staff:")
+    ? staffById.get(selected.slice(6)) || null
+    : null;
+  useNoteContext(
+    selectedStaff ? { links: [makeLink("staff", selectedStaff)] } : null,
+  );
+  const notesInMonth = (m, y) =>
+    selectedStaff
+      ? notesFor(notes, {
+          type: "staff",
+          id: selectedStaff.id,
+          month: m,
+          year: y,
+        }).length
+      : 0;
 
   // Running balance per ledger line
   let running = 0;
@@ -619,6 +642,11 @@ ${upcomingHtml}
                 </div>
               </div>
 
+              {/* Open notes for this person */}
+              {selectedStaff && (
+                <NotesInline type="staff" item={selectedStaff} />
+              )}
+
               {/* Year filter */}
               <div className="flex flex-wrap items-center gap-3">
                 <p className="text-sm font-semibold text-gray-700 dark:text-gray-300">
@@ -742,6 +770,24 @@ ${upcomingHtml}
                                   <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 whitespace-nowrap">
                                     No invoice
                                   </span>
+                                )}
+                              {line.type === "earning" &&
+                                notesInMonth(line.month, line.year) > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      showNotesFor({
+                                        type: "staff",
+                                        item: selectedStaff,
+                                        month: line.month,
+                                        year: line.year,
+                                      })
+                                    }
+                                    className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300 whitespace-nowrap hover:bg-amber-200"
+                                    title="Notes for this month"
+                                  >
+                                    📝 {notesInMonth(line.month, line.year)}
+                                  </button>
                                 )}
                             </div>
                           </td>
