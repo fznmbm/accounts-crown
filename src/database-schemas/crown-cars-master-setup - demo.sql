@@ -1154,6 +1154,8 @@ declare
 begin
 
   -- Clear in FK-safe order
+  delete from public.notes                     where user_id = demo_uid;
+  delete from public.invoice_holds             where user_id = demo_uid;
   delete from public.staff_charges             where user_id = demo_uid;
   delete from public.audit_log                 where user_id = demo_uid;
   delete from public.staff_portal_tokens       where user_id = demo_uid;

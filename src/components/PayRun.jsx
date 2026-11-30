@@ -6,6 +6,7 @@ import { Fragment, useMemo, useState } from "react";
 import { useApp } from "../context/AppContext";
 import MetricCard from "./MetricCard";
 import EmptyState from "./EmptyState";
+import NotesBanner from "./NotesBanner";
 import { getPayables } from "../lib/monthStatus";
 import { categoryLabel } from "./DeductionsPanel";
 import {
@@ -218,6 +219,16 @@ export default function PayRun({ onPay }) {
           Hide settled
         </label>
       </div>
+
+      {/* Notes for anyone being paid for this month */}
+      <NotesBanner
+        month={month}
+        year={year}
+        items={rows
+          .filter((r) => r.staffId)
+          .map((r) => ({ type: "staff", id: r.staffId }))}
+        categories={["payments"]}
+      />
 
       {/* Summary */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">

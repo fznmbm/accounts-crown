@@ -7,6 +7,8 @@ import EmptyState from "../components/EmptyState";
 import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
 import PayRun from "../components/PayRun";
+import NotesBanner from "../components/NotesBanner";
+import { makeLink } from "../lib/notes";
 import DeductionsPanel, { categoryLabel } from "../components/DeductionsPanel";
 import { getPayables } from "../lib/monthStatus";
 
@@ -693,6 +695,22 @@ export default function Payments() {
           onClose={close}
         >
           <div className="space-y-4">
+            {/* Notes for this person (and payments notes) for the work month */}
+            {(() => {
+              const person =
+                !form.isExternal && form.staffId
+                  ? staff.find((s) => s.id === form.staffId)
+                  : null;
+              return (
+                <NotesBanner
+                  month={form.month}
+                  year={form.year}
+                  items={person ? [{ type: "staff", id: person.id }] : []}
+                  categories={["payments"]}
+                  addLink={person ? makeLink("staff", person) : null}
+                />
+              );
+            })()}
             <FormField label="Staff member *">
               {form.isExternal ? (
                 <input

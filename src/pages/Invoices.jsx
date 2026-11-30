@@ -25,6 +25,8 @@ import { generateInvoicePDFBlob } from "../lib/invoicePDFBlob";
 import { generateCreditNotePDFBlob } from "../lib/invoicePDFBlob";
 import JSZip from "jszip";
 import InvoiceGrid from "../components/InvoiceGrid";
+import NotesBanner from "../components/NotesBanner";
+import { makeLink } from "../lib/notes";
 
 const STATUS_OPTS = ["unpaid", "partial", "paid"];
 
@@ -1214,6 +1216,14 @@ export default function Invoices() {
                 </button>
               </div>
             )}
+            {/* Notes for these routes this month — read before invoicing */}
+            <NotesBanner
+              month={genMonth}
+              year={genYear}
+              items={genRoutes.map((r) => ({ type: "route", id: r.id }))}
+              categories={["invoicing", "route"]}
+              addLink={genFocusOrig ? makeLink("route", genFocusOrig) : null}
+            />
             {genFocusRoute && genRate && (
               <div className="space-y-1">
                 <FormGrid cols={2}>
