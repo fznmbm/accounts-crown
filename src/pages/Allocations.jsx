@@ -6,6 +6,9 @@ import Badge from "../components/Badge";
 import EmptyState from "../components/EmptyState";
 import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
+import NoteCount from "../components/NoteCount";
+import NotesInline from "../components/NotesInline";
+import { useNoteContext } from "../context/NotesContext";
 import {
   uid,
   fmt,
@@ -66,6 +69,8 @@ export default function Allocations() {
     const s = localStorage.getItem("alloc_year");
     return s !== null ? parseInt(s) : currentYear();
   });
+  // + Note / N start in the month you're looking at
+  useNoteContext({ month: monthF, year: yearF });
 
   const showConfirm = useConfirm();
 
@@ -781,16 +786,30 @@ export default function Allocations() {
                     </span>
                   </div>
                 );
+                const route = routes.find((r) => r.id === a.routeId);
                 return (
                   <div key={a.id} className="card p-4">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="font-semibold text-gray-900 dark:text-gray-100">
+                        <p className="flex items-center gap-1.5 font-semibold text-gray-900 dark:text-gray-100">
                           Route {a.routeNumber.replace(/^route\s+/i, "")}
+                          <NoteCount
+                            type="route"
+                            item={route}
+                            month={a.month}
+                            year={a.year}
+                          />
                         </p>
                         <p className="muted">
                           {a.routeName} · {a.totalDays} days
                         </p>
+                        <NotesInline
+                          type="route"
+                          item={route}
+                          month={a.month}
+                          year={a.year}
+                          compact
+                        />
                       </div>
                       <div className="text-right flex-shrink-0">
                         <p className="text-base font-semibold text-green-700 dark:text-green-400">
@@ -893,13 +912,27 @@ export default function Allocations() {
                   <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
                     {filtered.map((a) => {
                       const warning = getDaysWarning(a);
+                      const route = routes.find((r) => r.id === a.routeId);
                       return (
                         <tr key={a.id} className="tr">
                           <td className="td">
-                            <p className="font-semibold text-gray-900 dark:text-gray-100">
+                            <p className="flex items-center gap-1.5 font-semibold text-gray-900 dark:text-gray-100">
                               Route {a.routeNumber.replace(/^route\s+/i, "")}
+                              <NoteCount
+                                type="route"
+                                item={route}
+                                month={a.month}
+                                year={a.year}
+                              />
                             </p>
                             <p className="muted">{a.routeName}</p>
+                            <NotesInline
+                              type="route"
+                              item={route}
+                              month={a.month}
+                              year={a.year}
+                              compact
+                            />
                             {warning && (
                               <p className="text-xs text-amber-600 dark:text-amber-400 mt-0.5">
                                 ⚠ {warning}
