@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import NoteModal from "../components/NoteModal";
+import NotesListModal from "../components/NotesListModal";
 
 // Opens the note form from anywhere (the + Note button, the N key, a 📝
 // icon on a row). Pages say what you're looking at with useNoteContext(),
@@ -17,6 +18,7 @@ const NotesContext = createContext(null);
 export function NotesProvider({ children }) {
   const [open, setOpen] = useState(null); // { note } or { initial }
   const [pageCtx, setPageCtx] = useState(null);
+  const [listFor, setListFor] = useState(null); // { type, item, month, year }
 
   const openNote = useCallback(
     (initial = {}) => {
@@ -33,6 +35,8 @@ export function NotesProvider({ children }) {
   );
   const editNote = useCallback((note) => setOpen({ note }), []);
   const close = useCallback(() => setOpen(null), []);
+  // All notes for one item (from its 📝 icon)
+  const showNotesFor = useCallback((target) => setListFor(target), []);
 
   // N = new note, except while typing or when a window is already open
   useEffect(() => {
@@ -55,13 +59,16 @@ export function NotesProvider({ children }) {
   }, [open, openNote]);
 
   const value = useMemo(
-    () => ({ openNote, editNote, setPageCtx }),
-    [openNote, editNote],
+    () => ({ openNote, editNote, showNotesFor, setPageCtx }),
+    [openNote, editNote, showNotesFor],
   );
 
   return (
     <NotesContext.Provider value={value}>
       {children}
+      {listFor && (
+        <NotesListModal target={listFor} onClose={() => setListFor(null)} />
+      )}
       {open && (
         <NoteModal note={open.note} initial={open.initial} onClose={close} />
       )}

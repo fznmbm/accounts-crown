@@ -284,6 +284,12 @@ export default function NoteModal({ note = null, initial = {}, onClose }) {
               ))}
             </div>
           )}
+          {form.links.length === 0 && (
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">
+              Not linked to anything — it's a note for the whole month. Pick
+              below to link it to a route, person, invoice…
+            </p>
+          )}
           <div className="flex flex-col sm:flex-row gap-2">
             <select
               className="input sm:w-36"
