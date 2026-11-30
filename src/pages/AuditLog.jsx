@@ -20,6 +20,8 @@ const ENTITY_ICONS = {
   deduction: "➖",
   submission: "📄",
   hold: "⏸",
+  note: "📝",
+  month: "🔒",
 };
 
 function formatChanges(changes) {

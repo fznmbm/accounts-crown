@@ -1,11 +1,14 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { toast } from "sonner";
 import { useApp } from "../context/AppContext";
+import { useAuth } from "../context/AuthContext";
+import Modal, { FormField, ModalFooter } from "../components/Modal";
 import { useNotes, useNoteContext } from "../context/NotesContext";
 import PageHeader from "../components/PageHeader";
-import { MONTHS, YEARS, fmt } from "../lib/utils";
+import { MONTHS, YEARS, fmt, uid } from "../lib/utils";
 import { getMonthClose, getOpenMonths } from "../lib/monthClose";
-import { scopeLabel } from "../lib/notes";
+import { scopeLabel, pk } from "../lib/notes";
 
 // One screen per month: the 7 steps, what's left to sort out, the notes to
 // read and the month's money — then close it (P1-01 to P1-04, P1-20).
@@ -66,8 +69,13 @@ export default function MonthClose() {
     notes = [],
     monthCloses = [],
     settings = {},
+    setNotes,
+    setMonthCloses,
   } = app;
   const { editNote, openNote } = useNotes();
+  const { user } = useAuth();
+  const [closeForm, setCloseForm] = useState(null); // { mode, reason }
+  const [saving, setSaving] = useState(false);
 
   const [period, setPeriod] = useState(() => {
     try {
@@ -127,6 +135,90 @@ export default function MonthClose() {
   );
 
   const todo = mc.exceptions.filter((e) => e.severity === "todo");
+  const periodKey = pk(period.year, period.month);
+  // A month can only be closed once it has ended
+  const now = new Date();
+  const ended = periodKey < pk(now.getFullYear(), now.getMonth());
+
+  // ✓ Read on an important note — recorded for this month only, so a
+  // pinned note needs reading again each month
+  const toggleRead = async (n) => {
+    const read = (n.readMonths || []).includes(periodKey);
+    const readMonths = read
+      ? n.readMonths.filter((k) => k !== periodKey)
+      : [...(n.readMonths || []), periodKey];
+    await setNotes(
+      notes.map((x) => (x.id === n.id ? { ...x, readMonths } : x)),
+      {
+        action: "update",
+        id: n.id,
+        label: `Note ${read ? "marked unread" : "read"} for ${mc.label}: ${n.body.slice(0, 50)}`,
+      },
+    );
+  };
+
+  // Close or reopen the month. One record per month, reused on reopen.
+  const saveClose = async () => {
+    const reason = (closeForm.reason || "").trim();
+    const closing = closeForm.mode === "close";
+    if ((closing ? mc.needsReason : true) && !reason) {
+      toast.error("Please give a reason.");
+      return;
+    }
+    setSaving(true);
+    const existing = monthCloses.find(
+      (c) => c.month === period.month && c.year === period.year,
+    );
+    const rec = closing
+      ? {
+          ...(existing || { id: uid(), createdAt: Date.now() }),
+          month: period.month,
+          year: period.year,
+          status: "closed",
+          closedAt: Date.now(),
+          closedBy: user?.email || "",
+          reason,
+          outstanding: todo.map((e) => e.text).slice(0, 100),
+          summary: {
+            invoicedGross: money.invoicedGross,
+            vatInvoiced: money.vatInvoiced,
+            netIncome: money.netIncome,
+            staffCost: money.staffCost,
+            earnedProfit: money.earnedProfit,
+            margin: money.margin,
+            received: money.received,
+            staffPaid: money.staffPaid,
+            steps: Object.fromEntries(mc.steps.map((s) => [s.key, s.status])),
+          },
+        }
+      : {
+          ...existing,
+          status: "reopened",
+          reopenedAt: Date.now(),
+          reopenedBy: user?.email || "",
+          reopenReason: reason,
+        };
+    const next = existing
+      ? monthCloses.map((c) => (c.id === existing.id ? rec : c))
+      : [...monthCloses, rec];
+    const ok = await setMonthCloses(next, {
+      action: "update",
+      id: rec.id,
+      label: closing
+        ? `${mc.label} closed${reason ? ` — ${reason}` : ""}`
+        : `${mc.label} reopened — ${reason}`,
+      ...(closing && {
+        changes: {
+          "Earned profit": fmt(money.earnedProfit),
+          ...(todo.length && { "Still outstanding": todo.length }),
+        },
+      }),
+    });
+    setSaving(false);
+    if (ok === false) return;
+    toast.success(closing ? `🔒 ${mc.label} closed.` : `${mc.label} reopened.`);
+    setCloseForm(null);
+  };
   const info = mc.exceptions.filter((e) => e.severity !== "todo");
   const listed = showInfo ? [...todo, ...info] : todo;
   const money = mc.money;
@@ -232,6 +324,13 @@ export default function MonthClose() {
                 Reason: {mc.closed.reason}
               </span>
             )}
+            <button
+              type="button"
+              className="block mt-2 text-xs font-medium underline underline-offset-2 py-1"
+              onClick={() => setCloseForm({ mode: "reopen", reason: "" })}
+            >
+              Reopen {mc.label}
+            </button>
           </div>
         )}
 
@@ -262,36 +361,56 @@ export default function MonthClose() {
             </p>
           ) : (
             <ul className="space-y-1.5">
-              {mc.notes.map((n) => (
-                <li key={n.id}>
-                  <button
-                    type="button"
-                    onClick={() => editNote(n)}
-                    className={`w-full text-left rounded-lg border border-l-4 px-3 py-2 hover:bg-gray-50 dark:hover:bg-gray-800/60 border-gray-200 dark:border-gray-700 ${
-                      n.priority === "important"
-                        ? "border-l-red-500"
-                        : n.scope === "pinned"
-                          ? "border-l-purple-400"
-                          : "border-l-gray-200 dark:border-l-gray-700"
-                    }`}
-                  >
-                    <span className="block text-sm text-gray-900 dark:text-gray-100 line-clamp-2">
-                      {n.body}
-                    </span>
-                    <span className="block text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
-                      {n.priority === "important" && (
-                        <b className="text-red-600 dark:text-red-400">
-                          Important ·{" "}
-                        </b>
-                      )}
-                      {n.scope === "pinned" && "📌 "}
-                      {scopeLabel(n)}
-                      {n.links.length > 0 &&
-                        ` · ${n.links.map((l) => l.label).join(", ")}`}
-                    </span>
-                  </button>
-                </li>
-              ))}
+              {mc.notes.map((n) => {
+                const important = n.priority === "important";
+                const read = (n.readMonths || []).includes(periodKey);
+                return (
+                  <li key={n.id} className="flex items-stretch gap-2">
+                    <button
+                      type="button"
+                      onClick={() => editNote(n)}
+                      className={`flex-1 min-w-0 text-left rounded-lg border border-l-4 px-3 py-2 hover:bg-gray-50 dark:hover:bg-gray-800/60 border-gray-200 dark:border-gray-700 ${
+                        n.priority === "important"
+                          ? "border-l-red-500"
+                          : n.scope === "pinned"
+                            ? "border-l-purple-400"
+                            : "border-l-gray-200 dark:border-l-gray-700"
+                      }`}
+                    >
+                      <span className="block text-sm text-gray-900 dark:text-gray-100 line-clamp-2">
+                        {n.body}
+                      </span>
+                      <span className="block text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
+                        {n.priority === "important" && (
+                          <b className="text-red-600 dark:text-red-400">
+                            Important ·{" "}
+                          </b>
+                        )}
+                        {n.scope === "pinned" && "📌 "}
+                        {scopeLabel(n)}
+                        {n.links.length > 0 &&
+                          ` · ${n.links.map((l) => l.label).join(", ")}`}
+                      </span>
+                    </button>
+                    {important && (
+                      <button
+                        type="button"
+                        onClick={() => toggleRead(n)}
+                        className={`flex-shrink-0 rounded-lg border px-3 text-xs font-semibold min-w-[4.5rem] ${
+                          read
+                            ? "border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400"
+                            : "border-red-200 dark:border-red-800 text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                        }`}
+                        title={
+                          read ? "Mark as not read" : "Tick once you've read it"
+                        }
+                      >
+                        {read ? "✓ Read" : "Mark read"}
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
@@ -534,7 +653,116 @@ export default function MonthClose() {
             </div>
           </div>
         </div>
+
+        {/* Close the month */}
+        {!mc.closed && (
+          <div className="card p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+            <div className="flex-1 text-sm">
+              <p className="font-semibold text-gray-900 dark:text-gray-100">
+                Close {mc.label}
+              </p>
+              <p className="text-gray-500 dark:text-gray-400 text-xs mt-0.5">
+                {!ended
+                  ? `${mc.label} hasn't ended yet — you can close it from the 1st of next month.`
+                  : mc.blockedByNotes
+                    ? `Read the ${mc.importantUnread.length} important note${mc.importantUnread.length === 1 ? "" : "s"} above first.`
+                    : mc.needsReason
+                      ? `${todo.length} thing${todo.length === 1 ? " is" : "s are"} still outstanding — you can still close it with a reason.`
+                      : "Everything's done. Closing saves a summary and locks the month against changes."}
+              </p>
+            </div>
+            <button
+              type="button"
+              className={mc.needsReason ? "btn-secondary" : "btn-primary"}
+              disabled={!ended || mc.blockedByNotes}
+              onClick={() => setCloseForm({ mode: "close", reason: "" })}
+            >
+              🔒 {mc.needsReason ? "Close with a reason…" : `Close ${mc.label}`}
+            </button>
+          </div>
+        )}
       </div>
+
+      {closeForm && (
+        <Modal
+          title={
+            closeForm.mode === "close"
+              ? `Close ${mc.label}`
+              : `Reopen ${mc.label}`
+          }
+          onClose={() => setCloseForm(null)}
+          size="sm"
+        >
+          <div className="space-y-3 text-sm">
+            {closeForm.mode === "close" ? (
+              <>
+                <p className="text-gray-600 dark:text-gray-300">
+                  Earned profit {fmt(money.earnedProfit)}
+                  {money.margin != null && ` (${money.margin}%)`}. A summary is
+                  saved with the close, and changes to this month's attendance,
+                  allocations and invoices will ask for a reason.
+                </p>
+                {mc.needsReason && (
+                  <div className="rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 px-3 py-2 text-amber-800 dark:text-amber-300">
+                    {todo.length} still outstanding:
+                    <ul className="list-disc pl-5 mt-1 text-xs space-y-0.5">
+                      {todo.slice(0, 5).map((e, i) => (
+                        <li key={i}>{e.text}</li>
+                      ))}
+                      {todo.length > 5 && <li>…and {todo.length - 5} more</li>}
+                    </ul>
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="text-gray-600 dark:text-gray-300">
+                The month goes back to open, so it shows in the open-months
+                strip again and can be changed freely. The original close stays
+                in the Audit log.
+              </p>
+            )}
+            {(closeForm.mode === "reopen" || mc.needsReason) && (
+              <FormField label="Reason *">
+                <textarea
+                  className="input"
+                  rows={3}
+                  autoFocus
+                  value={closeForm.reason}
+                  onChange={(e) =>
+                    setCloseForm((f) => ({ ...f, reason: e.target.value }))
+                  }
+                  placeholder={
+                    closeForm.mode === "close"
+                      ? "e.g. Route 115 waiting on PO from WSCC — will invoice when it arrives"
+                      : "e.g. WSCC sent a late credit note for October"
+                  }
+                />
+              </FormField>
+            )}
+          </div>
+          <ModalFooter>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setCloseForm(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={saveClose}
+              disabled={saving}
+            >
+              {saving
+                ? "Saving…"
+                : closeForm.mode === "close"
+                  ? "🔒 Close month"
+                  : "Reopen"}
+            </button>
+          </ModalFooter>
+        </Modal>
+      )}
     </div>
   );
 }
