@@ -10,6 +10,7 @@ import {
   cleanNum,
   getAllocTotalCost,
 } from "../lib/utils";
+import { getMonthMoney } from "../lib/money";
 
 // ── CSV helpers ──────────────────────────────────────────────────────────────
 function downloadCSV(filename, rows) {
@@ -27,15 +28,15 @@ function downloadCSV(filename, rows) {
   a.click();
 }
 
-function exportMonthlyPL(monthly, year) {
+function exportMonthlyPL(monthly, year, clientLabel = "Client") {
   const header = [
     "Month",
     "Invoiced",
     `${clientLabel} Received`,
     "Net (ex-VAT)",
-    "VAT Collected",
-    "Staff Costs",
-    "Net Profit",
+    "VAT Invoiced",
+    "Staff Cost Earned",
+    "Earned Profit",
     "Margin %",
   ];
   const rows = monthly.map((m) => [
@@ -137,8 +138,8 @@ export default function Reports() {
     staff,
     routes,
     allocations,
-    settings,
     billingRecipients,
+    remittances = [],
     attendance,
     staffLicences,
     pupils,
@@ -161,30 +162,30 @@ export default function Reports() {
     return s !== null ? parseInt(s) : currentYear();
   });
 
-  // Monthly P&L
-  const vatRate = settings?.vatRate || 20;
+  // Invoices that count: replaced (superseded) ones are left out.
+  // Credit notes stay in — they're negative, so they take money off.
+  const liveInvoices = invoices.filter((x) => !x.isRevised);
+
+  // Monthly P&L — the same calculation as the Dashboard (lib/money.js):
+  // earned profit = invoiced net of VAT minus staff cost earned
   const monthly = Array.from({ length: 12 }, (_, i) => {
-    const inv = invoices.filter((x) => x.month === i && x.year === year);
-    const allocs = allocations.filter((a) => a.month === i && a.year === year);
-    const invoiced = inv.reduce((s, x) => s + (x.total || 0), 0);
-    const netInv = inv.reduce((s, x) => s + (x.netTotal || 0), 0);
-    const vatColl = inv.reduce((s, x) => s + (x.vat || 0), 0);
-    const received = inv.reduce((s, x) => s + (x.paidAmount || 0), 0);
-    // Use allocations for staff cost — reflects actual cost earned that month
-    // not distorted by when payments were physically transferred
-    const staffCost = allocs.reduce((s, a) => s + getAllocTotalCost(a), 0);
-    const netRec = received / (1 + vatRate / 100);
-    const profit = netRec - staffCost;
-    const margin = netRec > 0 ? (profit / netRec) * 100 : null;
+    const m = getMonthMoney({
+      month: i,
+      year,
+      invoices,
+      remittances,
+      allocations,
+      payments,
+    });
     return {
       i,
-      invoiced,
-      netInv,
-      vatColl,
-      received,
-      staffCost,
-      profit,
-      margin,
+      invoiced: m.invoicedGross,
+      netInv: m.netIncome,
+      vatColl: m.vatInvoiced,
+      received: m.received,
+      staffCost: m.staffCost,
+      profit: m.earnedProfit,
+      margin: m.margin,
     };
   });
 
@@ -207,15 +208,13 @@ export default function Reports() {
     },
   );
   const totMargin =
-    totals.received > 0
-      ? (totals.profit / (totals.received / (1 + vatRate / 100))) * 100
-      : null;
+    totals.netInv > 0 ? (totals.profit / totals.netInv) * 100 : null;
 
   // Route P&L — uses allocations for accurate staff cost per route
 
   const routeReport = routes
     .map((r) => {
-      const inv = invoices.filter(
+      const inv = liveInvoices.filter(
         (x) =>
           cleanNum(x.routeNumber) === cleanNum(r.number) && x.year === year,
       );
@@ -224,10 +223,11 @@ export default function Reports() {
           cleanNum(a.routeNumber) === cleanNum(r.number) && a.year === year,
       );
 
+      const real = inv.filter((x) => x.type !== "credit_note");
       const invoiced = inv.reduce((s, x) => s + (x.total || 0), 0);
-      const received = inv.reduce((s, x) => s + (x.paidAmount || 0), 0);
+      const received = real.reduce((s, x) => s + (x.paidAmount || 0), 0);
       const netInv = inv.reduce((s, x) => s + (x.netTotal || 0), 0);
-      const totalDays = inv.reduce((s, x) => s + (x.daysWorked || 0), 0);
+      const totalDays = real.reduce((s, x) => s + (x.daysWorked || 0), 0);
 
       // Staff cost from allocations — uses coverEntries for multiple cover drivers
       const totalStaffCost = alloc.reduce(
@@ -235,10 +235,10 @@ export default function Reports() {
         0,
       );
 
-      // True profit = net received (ex-VAT) minus actual staff cost
-      const netReceived = received / (1 + vatRate / 100);
-      const routeProfit = netReceived - totalStaffCost;
-      const margin = netReceived > 0 ? (routeProfit / netReceived) * 100 : null;
+      // Earned profit = invoiced net of VAT minus staff cost earned
+      // (same rule as the monthly P&L and the Dashboard)
+      const routeProfit = netInv - totalStaffCost;
+      const margin = netInv > 0 ? (routeProfit / netInv) * 100 : null;
 
       return {
         ...r,
@@ -246,7 +246,7 @@ export default function Reports() {
         received,
         netInv,
         totalDays,
-        invoiceCount: inv.length,
+        invoiceCount: real.length,
         totalStaffCost,
         routeProfit,
         margin,
@@ -287,7 +287,7 @@ export default function Reports() {
     { label: "Q3 (Jul–Sep)", months: [6, 7, 8] },
     { label: "Q4 (Oct–Dec)", months: [9, 10, 11] },
   ].map((q) => {
-    const inv = invoices.filter(
+    const inv = liveInvoices.filter(
       (x) => q.months.includes(x.month) && x.year === year,
     );
     return {
@@ -304,8 +304,11 @@ export default function Reports() {
   // ── Aged debtor report ───────────────────────────────────────────────────
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const agedDebtors = invoices
-    .filter((x) => (x.total || 0) - (x.paidAmount || 0) > 0.01)
+  const agedDebtors = liveInvoices
+    .filter(
+      (x) =>
+        x.type !== "credit_note" && (x.total || 0) - (x.paidAmount || 0) > 0.01,
+    )
     .map((x) => {
       const outstanding = (x.total || 0) - (x.paidAmount || 0);
       const invoiceDate = x.invoiceDate
@@ -384,7 +387,7 @@ export default function Reports() {
                 {[
                   {
                     label: "Monthly P&L",
-                    fn: () => exportMonthlyPL(monthly, year),
+                    fn: () => exportMonthlyPL(monthly, year, clientLabel),
                   },
                   { label: "VAT summary", fn: () => exportVAT(quarters, year) },
                   {
@@ -428,17 +431,17 @@ export default function Reports() {
           />
           <MetricCard label="Net (ex-VAT)" value={fmt(totals.netInv)} />
           <MetricCard
-            label="VAT collected"
+            label="VAT invoiced"
             value={fmt(totals.vatColl)}
             color="blue"
           />
           <MetricCard
-            label="Staff costs"
+            label="Staff cost earned"
             value={fmt(totals.staffCost)}
             color="amber"
           />
           <MetricCard
-            label="Net profit"
+            label="Earned profit"
             value={fmt(totals.profit)}
             color={totals.profit >= 0 ? "green" : "red"}
             sub={
@@ -453,7 +456,7 @@ export default function Reports() {
             <h3 className="section-title">Monthly P&L — {year}</h3>
             <button
               className="btn-ghost text-xs"
-              onClick={() => exportMonthlyPL(monthly, year)}
+              onClick={() => exportMonthlyPL(monthly, year, clientLabel)}
             >
               ↓ CSV
             </button>
@@ -468,8 +471,8 @@ export default function Reports() {
                     `${clientLabel} received`,
                     "Net (ex-VAT)",
                     "VAT",
-                    "Staff costs",
-                    "Net profit",
+                    "Staff cost",
+                    "Earned profit",
                     "Margin",
                   ].map((h, i) => (
                     <th key={h} className={i === 0 ? "th" : "th-r"}>
@@ -503,10 +506,12 @@ export default function Reports() {
                     <td
                       className={`td-r font-semibold ${m.profit > 0 ? "text-green-700 dark:text-green-400" : m.profit < 0 ? "text-red-600 dark:text-red-400" : "text-gray-400 dark:text-gray-500"}`}
                     >
-                      {m.received > 0 || m.staffCost > 0 ? fmt(m.profit) : "—"}
+                      {m.invoiced !== 0 || m.staffCost > 0
+                        ? fmt(m.profit)
+                        : "—"}
                     </td>
                     <td className="td-r text-gray-500 dark:text-gray-400">
-                      {m.received > 0 ? pct(m.margin) : "—"}
+                      {m.netInv > 0 ? pct(m.margin) : "—"}
                     </td>
                   </tr>
                 ))}
@@ -607,8 +612,8 @@ export default function Reports() {
             <div className="card-section">
               <h3 className="section-title">Monthly reconciliation — {year}</h3>
               <p className="muted mt-0.5">
-                Net profit per route per month — ex-VAT received minus all staff
-                and PA costs
+                Earned profit per route per month — invoiced (ex-VAT) minus all
+                staff and PA costs
               </p>
             </div>
             <div className="overflow-x-auto">
@@ -627,7 +632,7 @@ export default function Reports() {
                 <tbody className={divRow}>
                   {routeReport.map((r) => {
                     const monthlyData = Array.from({ length: 12 }, (_, i) => {
-                      const inv = invoices.filter(
+                      const inv = liveInvoices.filter(
                         (x) =>
                           cleanNum(x.routeNumber) === cleanNum(r.number) &&
                           x.month === i &&
@@ -643,28 +648,17 @@ export default function Reports() {
                         (s, x) => s + (x.total || 0),
                         0,
                       );
-                      const received = inv.reduce(
-                        (s, x) => s + (x.paidAmount || 0),
+                      const netInv = inv.reduce(
+                        (s, x) => s + (x.netTotal || 0),
                         0,
                       );
-                      const netReceived = received / (1 + vatRate / 100);
-                      const cost = alloc.reduce((s, a) => {
-                        const cover =
-                          a.coverEntries?.length > 0
-                            ? a.coverEntries.reduce(
-                                (cs, c) => cs + (Number(c.amount) || 0),
-                                0,
-                              )
-                            : Number(a.tempAmount) || 0;
-                        return (
-                          s +
-                          (Number(a.regularAmount) || 0) +
-                          cover +
-                          (Number(a.paAmount) || 0)
-                        );
-                      }, 0);
+                      // Same staff cost as everywhere else (incl. extras)
+                      const cost = alloc.reduce(
+                        (s, a) => s + getAllocTotalCost(a),
+                        0,
+                      );
                       return {
-                        profit: invoiced > 0 ? netReceived - cost : null,
+                        profit: invoiced > 0 ? netInv - cost : null,
                         hasAlloc: alloc.length > 0,
                         invoiced,
                       };
