@@ -26,6 +26,7 @@ import { generateCreditNotePDFBlob } from "../lib/invoicePDFBlob";
 import JSZip from "jszip";
 import InvoiceGrid from "../components/InvoiceGrid";
 import NotesBanner from "../components/NotesBanner";
+import NoteCount from "../components/NoteCount";
 import { makeLink } from "../lib/notes";
 
 const STATUS_OPTS = ["unpaid", "partial", "paid"];
@@ -634,6 +635,7 @@ export default function Invoices() {
       {inv.originalInvoiceId && inv.type !== "credit_note" && (
         <span className="chip-blue text-xs">revised</span>
       )}
+      <NoteCount type="invoice" item={inv} month={inv.month} year={inv.year} />
     </>
   );
 
