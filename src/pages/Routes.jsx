@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
 import { uid, fmt, cleanNum, MONTHS_SHORT } from "../lib/utils";
 import DocumentUploader from "../components/DocumentUploader";
+import NoteCount from "../components/NoteCount";
 
 const EMPTY = {
   number: "",
@@ -424,8 +425,9 @@ export default function Routes() {
                   <div key={r.id} className="card p-4">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="font-semibold text-gray-900 dark:text-gray-100">
+                        <p className="flex items-center gap-1.5 font-semibold text-gray-900 dark:text-gray-100">
                           Route {cleanNum(r.number)}
+                          <NoteCount type="route" item={r} />
                         </p>
                         <p className="muted">
                           {r.name}
@@ -519,8 +521,9 @@ export default function Routes() {
                     {filtered.map((r) => (
                       <tr key={r.id} className="tr">
                         <td className="td">
-                          <p className="font-semibold text-gray-900 dark:text-gray-100">
+                          <p className="flex items-center gap-1.5 font-semibold text-gray-900 dark:text-gray-100">
                             Route {cleanNum(r.number)}
+                            <NoteCount type="route" item={r} />
                           </p>
                           <p className="muted">{r.name}</p>
                         </td>
