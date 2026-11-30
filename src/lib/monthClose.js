@@ -124,6 +124,15 @@ export function getMonthClose({
           },
         );
 
+  s1.items = activeCells.map((c) =>
+    c.status === "no_register"
+      ? { state: "bad", text: `${routeName(c.route)} — no register` }
+      : {
+          state: "ok",
+          text: `${routeName(c.route)} — ${c.days} day${c.days === 1 ? "" : "s"} run`,
+        },
+  );
+
   // 2 Allocations — every route that ran
   const ran = cells.filter((c) => c.days > 0);
   const hasAlloc = (r) =>
@@ -150,6 +159,18 @@ export function getMonthClose({
     {
       detail: `${ran.length - unallocated.length} / ${ran.length} routes that ran are allocated`,
     },
+  );
+
+  s2.items = ran.map((c) =>
+    hasAlloc(c.route)
+      ? {
+          state: "ok",
+          text: `${routeName(c.route)} — ran ${c.days} days, allocated`,
+        }
+      : {
+          state: "bad",
+          text: `${routeName(c.route)} — ran ${c.days} days, no allocation`,
+        },
   );
 
   // 3 WSCC invoices
@@ -202,6 +223,29 @@ export function getMonthClose({
     },
   );
 
+  s3.items = [...invoiced, ...held, ...missed]
+    .sort(
+      (a, b) =>
+        (parseInt(cleanNum(a.route.number)) || 0) -
+        (parseInt(cleanNum(b.route.number)) || 0),
+    )
+    .map((c) =>
+      c.status === "hold"
+        ? {
+            state: "warn",
+            text: `${routeName(c.route)} — on hold (${HOLD_REASONS[c.hold.reason] || c.hold.reason})`,
+          }
+        : c.status === "missed"
+          ? {
+              state: "bad",
+              text: `${routeName(c.route)} — not invoiced (ran ${c.days} days)`,
+            }
+          : {
+              state: "ok",
+              text: `${routeName(c.route)} — #${c.invoice.invoiceNumber}, ${c.status === "paid" ? "paid" : "awaiting payment"}`,
+            },
+    );
+
   // ── 4–5 staff submissions ──────────────────────────────────────────────
   const subs = getExpectedSubmissions({
     month: m,
@@ -237,6 +281,19 @@ export function getMonthClose({
     },
   );
 
+  const SUB_LABEL = {
+    approved: "approved",
+    submitted: "submitted",
+    office_recorded: "recorded by office",
+    recalled: "recalled",
+    rejected: "rejected",
+    missing: "not received",
+  };
+  s4.items = subs.people.map((p) => ({
+    state: p.received ? "ok" : p.needsChasing ? "bad" : "warn",
+    text: `${p.name} (${p.category}) — ${SUB_LABEL[p.status] || p.status}, ${fmt(p.expectedAmount)}`,
+  }));
+
   const withAmount = subs.people.filter(
     (p) => p.received && p.submission && p.submission.invoiceAmount != null,
   );
@@ -262,6 +319,19 @@ export function getMonthClose({
         : `${withAmount.length} submission${withAmount.length === 1 ? "" : "s"} match`,
     },
   );
+
+  s5.items = withAmount.map((p) => {
+    const diff = Number(p.submission.invoiceAmount) - p.expectedAmount;
+    return Math.abs(diff) > 1
+      ? {
+          state: "bad",
+          text: `${p.name} — submitted ${fmt(p.submission.invoiceAmount)}, allocations ${fmt(p.expectedAmount)} (${diff > 0 ? "+" : "−"}${fmt(Math.abs(diff))})`,
+        }
+      : {
+          state: "ok",
+          text: `${p.name} — ${fmt(p.submission.invoiceAmount)} matches`,
+        };
+  });
 
   // ── 6–7 money ───────────────────────────────────────────────────────────
   const money = getMonthMoney({
@@ -291,6 +361,25 @@ export function getMonthClose({
       ),
     );
   const pct = (a, b) => (b > 0 ? Math.min(1, a / b) : 0);
+  const paidItems = invoices
+    .filter(
+      (i) =>
+        i.month === m &&
+        i.year === y &&
+        !i.isRevised &&
+        i.type !== "credit_note",
+    )
+    .sort(
+      (a, b) =>
+        (parseInt(a.invoiceNumber) || 0) - (parseInt(b.invoiceNumber) || 0),
+    )
+    .map((i) => {
+      const left = (Number(i.total) || 0) - (Number(i.paidAmount) || 0);
+      return {
+        state: left > 0.01 ? (money.overdue ? "bad" : "warn") : "ok",
+        text: `#${i.invoiceNumber} Route ${cleanNum(i.routeNumber)} — ${fmt(i.paidAmount || 0)} of ${fmt(i.total)}${left > 0.01 ? ` (${fmt(left)} to come)` : ""}`,
+      };
+    });
   const s6 = {
     key: "paid",
     label: "WSCC paid",
@@ -303,6 +392,7 @@ export function getMonthClose({
           ? "done"
           : "todo",
     detail: `${fmt(money.received)} of ${fmt(money.invoicedGross)}`,
+    items: paidItems,
   };
 
   const pay = getPayables({
@@ -329,6 +419,12 @@ export function getMonthClose({
     status:
       money.staffCost <= 0.01 ? "none" : owed.length === 0 ? "done" : "todo",
     detail: `${fmt(money.staffPaid)} of ${fmt(money.staffCost)}${owed.length ? ` · ${owed.length} still owed` : ""}`,
+    items: pay.rows
+      .filter((r) => r.earned > 0)
+      .map((r) => ({
+        state: r.netToPay > 0.01 ? "bad" : "ok",
+        text: `${r.name} — earned ${fmt(r.earned)}, paid ${fmt(r.paid)}${r.deductions > 0 ? `, deductions ${fmt(r.deductions)}` : ""}${r.netToPay > 0.01 ? ` · owed ${fmt(r.netToPay)}` : r.netToPay < -0.01 ? ` · overpaid ${fmt(-r.netToPay)}` : " · settled"}`,
+      })),
   };
 
   // Progress for the count-based steps

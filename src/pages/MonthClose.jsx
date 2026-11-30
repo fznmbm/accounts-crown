@@ -92,6 +92,9 @@ export default function MonthClose() {
     pick(d.getMonth(), d.getFullYear());
   };
   const [showInfo, setShowInfo] = useState(true);
+  // Which step cards have their details open
+  const [openSteps, setOpenSteps] = useState({});
+  const toggleStep = (key) => setOpenSteps((o) => ({ ...o, [key]: !o[key] }));
 
   // + Note / N start in this month
   useNoteContext({ month: period.month, year: period.year });
@@ -297,11 +300,12 @@ export default function MonthClose() {
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
           {mc.steps.map((s, i) => {
             const st = STATUS[s.status];
+            const open = !!openSteps[s.key];
+            const items = s.items || [];
             return (
-              <Link
+              <div
                 key={s.key}
-                to={s.link}
-                className={`card p-3 sm:p-4 border ${st.ring} hover:shadow-md transition-shadow block`}
+                className={`card p-3 sm:p-4 border ${st.ring} ${open ? "sm:col-span-2" : ""}`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
@@ -329,7 +333,54 @@ export default function MonthClose() {
                     ? "Nothing this month"
                     : s.detail}
                 </p>
-              </Link>
+                <div className="flex items-center justify-between gap-2 mt-2">
+                  {items.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => toggleStep(s.key)}
+                      className="text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline py-1"
+                      aria-expanded={open}
+                    >
+                      {open ? "Hide details" : `Show details (${items.length})`}
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                  <Link
+                    to={s.link}
+                    className="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 py-1"
+                  >
+                    Open →
+                  </Link>
+                </div>
+                {open && (
+                  <ul className="mt-2 max-h-72 overflow-y-auto border-t border-gray-100 dark:border-gray-800 pt-2 space-y-1">
+                    {items.map((it, k) => (
+                      <li
+                        key={k}
+                        className="flex items-start gap-2 text-xs text-gray-700 dark:text-gray-300"
+                      >
+                        <span
+                          className={`flex-shrink-0 w-4 text-center font-bold ${
+                            it.state === "ok"
+                              ? "text-green-600 dark:text-green-400"
+                              : it.state === "warn"
+                                ? "text-amber-600 dark:text-amber-400"
+                                : "text-red-600 dark:text-red-400"
+                          }`}
+                        >
+                          {it.state === "ok"
+                            ? "✓"
+                            : it.state === "warn"
+                              ? "!"
+                              : "✗"}
+                        </span>
+                        <span className="min-w-0">{it.text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             );
           })}
         </div>
