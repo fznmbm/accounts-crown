@@ -1408,3 +1408,24 @@ drop trigger if exists trg_stamp_row on public.notes;
 create trigger trg_stamp_row
   before insert or update on public.notes
   for each row execute function public.stamp_row();
+
+
+-- ============================================================
+-- 18. UPDATE 2026-11-30 — save whether an invoice is a credit note
+-- The app marked credit notes but the mark was never stored, so after a
+-- reload they looked like normal invoices. Adds the column and marks the
+-- existing ones (CN- numbers or a negative total). Safe to run again.
+-- Add to ALL THREE master files and run on every live database.
+-- ============================================================
+
+alter table public.invoices
+  add column if not exists type text not null default 'invoice';
+
+alter table public.invoices drop constraint if exists invoices_type_check;
+alter table public.invoices
+  add constraint invoices_type_check check (type in ('invoice','credit_note'));
+
+update public.invoices
+   set type = 'credit_note'
+ where type = 'invoice'
+   and (invoice_number ilike 'CN-%' or total < 0);
