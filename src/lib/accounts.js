@@ -34,6 +34,51 @@ export const ACCOUNTS_DEFAULTS = {
   },
 };
 
+// Starter list for expense categories (P2-08). Each client can rename,
+// add or hide them in Expenses → Categories; stored in
+// settings.accounts.expenseCategories as [{ name, hidden }].
+export const DEFAULT_EXPENSE_CATEGORIES = [
+  "Fuel",
+  "Vehicle repairs & servicing",
+  "Vehicle insurance",
+  "Vehicle tax & MOT",
+  "Licensing & badges",
+  "DBS & training",
+  "Phone & internet",
+  "Software & subscriptions",
+  "Accountancy & legal",
+  "Bank charges",
+  "Office & stationery",
+  "Advertising",
+  "Parking & tolls",
+  "Uniform & equipment",
+  "Use of home",
+  "Other",
+];
+
+/** The expense categories, with the starter list when none are saved */
+export const expenseCategories = (settings = {}) => {
+  const saved = settings?.accounts?.expenseCategories;
+  return Array.isArray(saved) && saved.length
+    ? saved
+    : DEFAULT_EXPENSE_CATEGORIES.map((name) => ({ name, hidden: false }));
+};
+
+export const PAID_FROM = {
+  company_bank: "Company bank",
+  company_card: "Company card",
+  director: "Director (personally)",
+  cash: "Cash",
+};
+
+/** Split a gross amount at a VAT rate: { net, vat } */
+export const splitGross = (gross, rate) => {
+  const g = Number(gross) || 0;
+  const r = Number(rate) || 0;
+  const vat = Math.round(((g * r) / (100 + r)) * 100) / 100;
+  return { net: Math.round((g - vat) * 100) / 100, vat };
+};
+
 /** Settings with defaults filled in */
 export function accountsSettings(settings = {}) {
   const a = settings?.accounts || {};

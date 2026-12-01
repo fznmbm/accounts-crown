@@ -27,6 +27,9 @@ const NAV = [
   { to: "/applications", label: "Applications" },
   { to: "/invoice-submissions", label: "Invoice Submissions" },
   { to: "/reports", label: "Reports" },
+  { heading: "Accounts" },
+  { to: "/expenses", label: "Expenses" },
+  { heading: "System" },
   { to: "/audit", label: "Audit Log" },
 ];
 
@@ -255,55 +258,64 @@ export default function Layout() {
 
         {/* Nav */}
         <nav className="flex-1 px-2 py-3 space-y-0.5 overflow-y-auto">
-          {NAV.map(({ to, label }) => (
-            <NavLink
-              key={to}
-              to={to}
-              className={({ isActive }) =>
-                `flex items-center justify-between px-3 py-2.5 lg:py-2 rounded-lg text-sm transition-colors ${
-                  isActive
-                    ? "bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 font-medium"
-                    : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-200"
-                }`
-              }
-            >
-              <span>{label}</span>
-              {label === "Notes" && notesDue > 0 && (
-                <span
-                  className="ml-1 bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center"
-                  title={`${notesDue} note reminder${notesDue !== 1 ? "s" : ""} due`}
-                >
-                  {notesDue}
-                </span>
-              )}
-              {label === "Applications" && pendingCount > 0 && (
-                <span className="ml-1 bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center">
-                  {pendingCount}
-                </span>
-              )}
-              {label === "Invoice Submissions" &&
-                (missingInvoices > 0 || pendingSubmissions > 0) && (
-                  <span className="ml-1 flex items-center gap-1">
-                    {missingInvoices > 0 && (
-                      <span
-                        className="bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center"
-                        title={`${missingInvoices} invoice${missingInvoices !== 1 ? "s" : ""} not received for ${MONTHS[lastMonth]} ${lastMonthYear}`}
-                      >
-                        {missingInvoices}
-                      </span>
-                    )}
-                    {pendingSubmissions > 0 && (
-                      <span
-                        className="bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center"
-                        title={`${pendingSubmissions} submission${pendingSubmissions !== 1 ? "s" : ""} awaiting review`}
-                      >
-                        {pendingSubmissions}
-                      </span>
-                    )}
+          {NAV.map(({ to, label, heading }) =>
+            heading ? (
+              <p
+                key={heading}
+                className="px-3 pt-4 pb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500"
+              >
+                {heading}
+              </p>
+            ) : (
+              <NavLink
+                key={to}
+                to={to}
+                className={({ isActive }) =>
+                  `flex items-center justify-between px-3 py-2.5 lg:py-2 rounded-lg text-sm transition-colors ${
+                    isActive
+                      ? "bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 font-medium"
+                      : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-200"
+                  }`
+                }
+              >
+                <span>{label}</span>
+                {label === "Notes" && notesDue > 0 && (
+                  <span
+                    className="ml-1 bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center"
+                    title={`${notesDue} note reminder${notesDue !== 1 ? "s" : ""} due`}
+                  >
+                    {notesDue}
                   </span>
                 )}
-            </NavLink>
-          ))}
+                {label === "Applications" && pendingCount > 0 && (
+                  <span className="ml-1 bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center">
+                    {pendingCount}
+                  </span>
+                )}
+                {label === "Invoice Submissions" &&
+                  (missingInvoices > 0 || pendingSubmissions > 0) && (
+                    <span className="ml-1 flex items-center gap-1">
+                      {missingInvoices > 0 && (
+                        <span
+                          className="bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center"
+                          title={`${missingInvoices} invoice${missingInvoices !== 1 ? "s" : ""} not received for ${MONTHS[lastMonth]} ${lastMonthYear}`}
+                        >
+                          {missingInvoices}
+                        </span>
+                      )}
+                      {pendingSubmissions > 0 && (
+                        <span
+                          className="bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center"
+                          title={`${pendingSubmissions} submission${pendingSubmissions !== 1 ? "s" : ""} awaiting review`}
+                        >
+                          {pendingSubmissions}
+                        </span>
+                      )}
+                    </span>
+                  )}
+              </NavLink>
+            ),
+          )}
         </nav>
 
         {/* Bottom: Settings + Theme toggle */}

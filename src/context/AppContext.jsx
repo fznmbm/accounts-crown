@@ -889,6 +889,45 @@ const monthCloseToDb = (c, uid) => ({
   created_at: c.createdAt || Date.now(),
 });
 
+// A business expense (Phase 2). Amounts in pounds; net + vat = gross.
+const expenseFromDb = (e) => ({
+  id: e.id,
+  date: e.date || "",
+  paidDate: e.paid_date || "",
+  supplier: e.supplier || "",
+  category: e.category || "Other",
+  description: e.description || "",
+  net: Number(e.net) || 0,
+  vat: Number(e.vat) || 0,
+  gross: Number(e.gross) || 0,
+  vatRate: e.vat_rate != null ? Number(e.vat_rate) : null,
+  hasVatReceipt: !!e.has_vat_receipt,
+  paidFrom: e.paid_from || "company_bank",
+  receiptPath: e.receipt_path || null,
+  receiptName: e.receipt_name || null,
+  notes: e.notes || "",
+  createdAt: e.created_at,
+});
+const expenseToDb = (e, uid) => ({
+  id: e.id,
+  user_id: uid,
+  date: e.date,
+  paid_date: e.paidDate || e.date || null,
+  supplier: e.supplier || "",
+  category: e.category || "Other",
+  description: e.description || "",
+  net: Number(e.net) || 0,
+  vat: Number(e.vat) || 0,
+  gross: Number(e.gross) || 0,
+  vat_rate: e.vatRate === "" || e.vatRate == null ? null : Number(e.vatRate),
+  has_vat_receipt: !!e.hasVatReceipt,
+  paid_from: e.paidFrom || "company_bank",
+  receipt_path: e.receiptPath || null,
+  receipt_name: e.receiptName || null,
+  notes: e.notes || "",
+  created_at: e.createdAt || Date.now(),
+});
+
 // ── Data helpers — all through the Supabase client, which refreshes the ──────
 // ── login token itself before each request ─────────────────────────────────
 const PAGE_SIZE = 1000; // Supabase returns at most 1,000 rows per request
@@ -1053,6 +1092,7 @@ export function AppProvider({ children }) {
   const [invoiceHolds, setRawInvoiceHolds] = useState([]);
   const [notes, setRawNotes] = useState([]);
   const [monthCloses, setRawMonthCloses] = useState([]);
+  const [expenses, setRawExpenses] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // ── Save indicator state (shown in the header by Layout) ──────────────────
@@ -1156,7 +1196,7 @@ export function AppProvider({ children }) {
         setRawHolidays((hol.data || []).map(holidayFromDb));
         if (hol.error) console.error("school_holidays:", hol.error);
 
-        const [lic, trn, tok, sub, app, br, chg, hld, nts, mcl] =
+        const [lic, trn, tok, sub, app, br, chg, hld, nts, mcl, exp] =
           await Promise.all([
             fetchAll("staff_licences", "user_id", uid),
             fetchAll("staff_training", "user_id", uid),
@@ -1168,6 +1208,7 @@ export function AppProvider({ children }) {
             fetchAll("invoice_holds", "user_id", uid),
             fetchAll("notes", "user_id", uid),
             fetchAll("month_closes", "user_id", uid),
+            fetchAll("expenses", "user_id", uid),
           ]);
         setRawStaffLicences(
           (lic.data || [])
@@ -1207,6 +1248,12 @@ export function AppProvider({ children }) {
           (mcl.data || []).map(monthCloseFromDb).sort(byCreatedAsc),
         );
         if (mcl.error) console.error("month_closes:", mcl.error);
+        setRawExpenses(
+          (exp.data || [])
+            .map(expenseFromDb)
+            .sort((a, b) => (b.date || "").localeCompare(a.date || "")),
+        );
+        if (exp.error) console.error("expenses:", exp.error);
 
         if (r.error) console.error("routes:", r.error);
         if (inv.error) console.error("invoices:", inv.error);
@@ -1238,6 +1285,7 @@ export function AppProvider({ children }) {
           "invoice holds": hld,
           notes: nts,
           "month closes": mcl,
+          expenses: exp,
         })
           .filter(([, res]) => res.error)
           .map(([name]) => name);
@@ -1349,6 +1397,7 @@ export function AppProvider({ children }) {
     invoiceHolds,
     notes,
     monthCloses,
+    expenses,
   };
 
   // ── Closed months (Month Close) ─────────────────────────────────────────
@@ -1657,6 +1706,17 @@ export function AppProvider({ children }) {
     setRawMonthCloses,
     { entity: "month", sort: byCreatedAsc },
   );
+  const setExpenses = makeSetter(
+    "expenses",
+    "expenses",
+    expenseToDb,
+    expenseFromDb,
+    setRawExpenses,
+    {
+      entity: "expense",
+      sort: (a, b) => (b.date || "").localeCompare(a.date || ""),
+    },
+  );
 
   const saveStaff = makeSetter(
     "staff",
@@ -1821,6 +1881,8 @@ export function AppProvider({ children }) {
         setNotes,
         monthCloses,
         setMonthCloses,
+        expenses,
+        setExpenses,
       }}
     >
       {children}

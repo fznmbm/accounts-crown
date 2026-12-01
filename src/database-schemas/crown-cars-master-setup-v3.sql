@@ -1371,3 +1371,52 @@ drop trigger if exists trg_stamp_row on public.month_closes;
 create trigger trg_stamp_row
   before insert or update on public.month_closes
   for each row execute function public.stamp_row();
+
+
+-- ============================================================
+-- 20. UPDATE 2026-12-01 — expenses (Phase 2, P2-06)
+-- Business costs with VAT. Amounts in pounds. date = the receipt date;
+-- paid_date = when it was paid (cash-accounting VAT counts then).
+-- paid_from 'director' = paid personally, owed back to the director
+-- (director's loan account). Receipt file comes with P2-07.
+-- Add to ALL THREE master files and run on every live database.
+-- ============================================================
+
+create table if not exists public.expenses (
+  id               text primary key default gen_random_uuid()::text,
+  user_id          uuid not null,
+  date             date not null,
+  paid_date        date,
+  supplier         text not null default '',
+  category         text not null default 'Other',
+  description      text not null default '',
+  net              numeric(12,2) not null default 0,
+  vat              numeric(12,2) not null default 0,
+  gross            numeric(12,2) not null default 0,
+  vat_rate         numeric(5,2),                    -- 20, 5, 0 or null when typed by hand
+  has_vat_receipt  boolean not null default false,
+  paid_from        text not null default 'company_bank'
+                   check (paid_from in ('company_bank','company_card','director','cash')),
+  receipt_path     text,
+  receipt_name     text,
+  notes            text not null default '',
+  created_at       bigint not null default (extract(epoch from now()) * 1000)::bigint,
+  updated_at       timestamptz not null default now(),
+  created_by       uuid default auth.uid(),
+  updated_by       uuid,
+  constraint expenses_amounts_add_up check (abs(net + vat - gross) < 0.02)
+);
+
+create index if not exists expenses_user_date_idx on public.expenses (user_id, date);
+
+alter table public.expenses enable row level security;
+drop policy if exists data_access on public.expenses;
+create policy data_access on public.expenses
+  for all to authenticated
+  using ((user_id = auth.uid()) or is_workspace_member(user_id))
+  with check ((user_id = auth.uid()) or is_workspace_member(user_id));
+
+drop trigger if exists trg_stamp_row on public.expenses;
+create trigger trg_stamp_row
+  before insert or update on public.expenses
+  for each row execute function public.stamp_row();
