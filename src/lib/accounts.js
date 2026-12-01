@@ -1,0 +1,156 @@
+// ── Accounts settings and periods ───────────────────────────────────────────
+// Phase 2 (Company Accounts). Every accounts page reads its settings through
+// accountsSettings(), so missing values always fall back to sensible
+// defaults, and works out VAT periods, the financial year and the tax year
+// from here, so they always agree.
+//
+// Stored in settings.accounts (no table needed).
+
+import { MONTHS_SHORT } from "./utils";
+
+export const ACCOUNTS_DEFAULTS = {
+  vatRegistered: true,
+  // standard: VAT due on invoices issued · cash: VAT due when paid ·
+  // flat: a fixed % of gross takings
+  vatScheme: "standard",
+  flatRatePercent: "",
+  vatPeriodLength: "quarter", // quarter | month
+  // Which months quarters end in (HMRC "stagger"):
+  // 1 = Mar/Jun/Sep/Dec · 2 = Apr/Jul/Oct/Jan · 3 = May/Aug/Nov/Feb
+  vatStagger: 1,
+  yearEndMonth: 2, // 0-11; 2 = 31 March
+  payeFrequency: "none", // none | monthly | quarterly
+  homeOffice: {
+    flatWeekly: 6, // HMRC flat rate, £ a week
+    percent: 25, // share of household bills
+    claimed: "flat", // flat | percent
+  },
+  mileage: {
+    carFirst: 0.45, // £ a mile, first 10,000 business miles in a tax year
+    carAfter: 0.25,
+    carThreshold: 10000,
+    motorcycle: 0.24,
+    bicycle: 0.2,
+  },
+};
+
+/** Settings with defaults filled in */
+export function accountsSettings(settings = {}) {
+  const a = settings?.accounts || {};
+  return {
+    ...ACCOUNTS_DEFAULTS,
+    ...a,
+    homeOffice: { ...ACCOUNTS_DEFAULTS.homeOffice, ...(a.homeOffice || {}) },
+    mileage: { ...ACCOUNTS_DEFAULTS.mileage, ...(a.mileage || {}) },
+  };
+}
+
+export const VAT_SCHEMES = {
+  standard: "Standard (VAT due on invoices issued)",
+  cash: "Cash accounting (VAT due when you're paid)",
+  flat: "Flat rate (a fixed % of takings)",
+};
+
+export const STAGGERS = {
+  1: "Mar · Jun · Sep · Dec",
+  2: "Apr · Jul · Oct · Jan",
+  3: "May · Aug · Nov · Feb",
+};
+
+const lastDay = (y, m) => new Date(y, m + 1, 0);
+const fmtDay = (d) =>
+  d.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+
+// The 0-11 months a VAT period can end in
+export const vatEndMonths = (acc) =>
+  acc.vatPeriodLength === "month"
+    ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    : [0, 1, 2, 3].map((i) => (Number(acc.vatStagger) + 1 + i * 3) % 12);
+
+/**
+ * The VAT period containing a month.
+ * Returns { key, start, end, label, dueDate, months: [{month, year}] }.
+ * key is "YYYY-MM" of the end month (1-based), e.g. "2026-11".
+ */
+export function vatPeriodFor(month, year, acc) {
+  const ends = vatEndMonths(acc);
+  let y = Number(year);
+  let m = Number(month);
+  // walk forward to the first end month
+  let guard = 0;
+  while (!ends.includes(m) && guard++ < 12) {
+    m += 1;
+    if (m > 11) {
+      m = 0;
+      y += 1;
+    }
+  }
+  const len = acc.vatPeriodLength === "month" ? 1 : 3;
+  const end = lastDay(y, m);
+  const start = new Date(y, m - len + 1, 1);
+  const months = [];
+  for (let i = len - 1; i >= 0; i--) {
+    const d = new Date(y, m - i, 1);
+    months.push({ month: d.getMonth(), year: d.getFullYear() });
+  }
+  // Return and payment due 1 month and 7 days after the period ends
+  const dueDate = new Date(y, m + 2, 7);
+  const sy = start.getFullYear();
+  const label =
+    len === 1
+      ? `${MONTHS_SHORT[m]} ${y}`
+      : sy === y
+        ? `${MONTHS_SHORT[start.getMonth()]}–${MONTHS_SHORT[m]} ${y}`
+        : `${MONTHS_SHORT[start.getMonth()]} ${sy}–${MONTHS_SHORT[m]} ${y}`;
+  return {
+    key: `${y}-${String(m + 1).padStart(2, "0")}`,
+    start,
+    end,
+    label,
+    dueDate,
+    months,
+  };
+}
+
+/** The last `count` VAT periods up to and including the current one, newest first */
+export function recentVatPeriods(acc, count = 8, now = new Date()) {
+  const out = [];
+  let p = vatPeriodFor(now.getMonth(), now.getFullYear(), acc);
+  for (let i = 0; i < count; i++) {
+    out.push(p);
+    const before = new Date(p.start.getFullYear(), p.start.getMonth() - 1, 1);
+    p = vatPeriodFor(before.getMonth(), before.getFullYear(), acc);
+  }
+  return out;
+}
+
+/** The company's financial year containing a date */
+export function financialYear(date, acc) {
+  const d = new Date(date);
+  const endM = Number(acc.yearEndMonth);
+  let endY = d.getFullYear();
+  if (d.getMonth() > endM) endY += 1;
+  const end = lastDay(endY, endM);
+  const start = new Date(endY - 1, endM + 1, 1);
+  return { start, end, label: `Year to ${fmtDay(end)}` };
+}
+
+/** The UK tax year (6 April – 5 April) containing a date */
+export function taxYear(date) {
+  const d = new Date(date);
+  const y =
+    d.getMonth() > 3 || (d.getMonth() === 3 && d.getDate() >= 6)
+      ? d.getFullYear()
+      : d.getFullYear() - 1;
+  return {
+    start: new Date(y, 3, 6),
+    end: new Date(y + 1, 3, 5),
+    label: `${y}/${String((y + 1) % 100).padStart(2, "0")}`,
+  };
+}
+
+export { fmtDay };

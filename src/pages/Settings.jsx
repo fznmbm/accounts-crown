@@ -3,7 +3,15 @@ import { useApp, DEFAULT_SETTINGS } from "../context/AppContext";
 import { CONFIG } from "../config";
 import PageHeader from "../components/PageHeader";
 import Modal, { FormField, FormGrid, ModalFooter } from "../components/Modal";
-import { uid } from "../lib/utils";
+import { uid, MONTHS } from "../lib/utils";
+import {
+  accountsSettings,
+  VAT_SCHEMES,
+  STAGGERS,
+  vatPeriodFor,
+  financialYear,
+  fmtDay,
+} from "../lib/accounts";
 import DocumentUploader from "../components/DocumentUploader";
 import { useAuth } from "../context/AuthContext";
 import { supabase } from "../lib/supabase";
@@ -360,6 +368,27 @@ export default function Settings() {
 
   const f = (k) => (e) => setForm((p) => ({ ...p, [k]: e.target.value }));
 
+  // Accounts settings (Phase 2) live in form.accounts
+  const acc = accountsSettings(form);
+  const setAcc = (patch) =>
+    setForm((p) => ({ ...p, accounts: { ...accountsSettings(p), ...patch } }));
+  const fa =
+    (k, num = false) =>
+    (e) =>
+      setAcc({
+        [k]:
+          e.target.type === "checkbox"
+            ? e.target.checked
+            : num
+              ? Number(e.target.value)
+              : e.target.value,
+      });
+  const fSub = (group, k) => (e) =>
+    setAcc({ [group]: { ...acc[group], [k]: e.target.value } });
+  const now = new Date();
+  const curVat = vatPeriodFor(now.getMonth(), now.getFullYear(), acc);
+  const curFy = financialYear(now, acc);
+
   const save = () => {
     setSettings({ ...form, vatRate: Number(form.vatRate) });
     setSaved(true);
@@ -550,6 +579,228 @@ export default function Settings() {
                 placeholder="e.g. 000000"
               />
             </FormField>
+          </div>
+
+          {/* Accounts & tax (Phase 2) */}
+          <div className="card p-5 space-y-4">
+            <h2 className="section-title pb-2 border-b border-gray-100 dark:border-gray-700">
+              Accounts &amp; tax
+            </h2>
+
+            {/* VAT */}
+            <label className="flex items-center gap-2.5 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
+              <input
+                type="checkbox"
+                className="w-4 h-4 rounded"
+                checked={!!acc.vatRegistered}
+                onChange={fa("vatRegistered")}
+              />
+              VAT registered
+            </label>
+            {acc.vatRegistered && (
+              <>
+                <FormGrid cols={2}>
+                  <FormField label="VAT scheme">
+                    <select
+                      className="input"
+                      value={acc.vatScheme}
+                      onChange={fa("vatScheme")}
+                    >
+                      {Object.entries(VAT_SCHEMES).map(([v, l]) => (
+                        <option key={v} value={v}>
+                          {l}
+                        </option>
+                      ))}
+                    </select>
+                  </FormField>
+                  {acc.vatScheme === "flat" ? (
+                    <FormField label="Flat rate (%)">
+                      <input
+                        className="input"
+                        type="number"
+                        inputMode="decimal"
+                        step="0.1"
+                        value={acc.flatRatePercent}
+                        onChange={fa("flatRatePercent")}
+                        placeholder="e.g. 10"
+                      />
+                    </FormField>
+                  ) : (
+                    <div />
+                  )}
+                </FormGrid>
+                <FormGrid cols={2}>
+                  <FormField label="VAT returns">
+                    <select
+                      className="input"
+                      value={acc.vatPeriodLength}
+                      onChange={fa("vatPeriodLength")}
+                    >
+                      <option value="quarter">Quarterly</option>
+                      <option value="month">Monthly</option>
+                    </select>
+                  </FormField>
+                  {acc.vatPeriodLength === "quarter" && (
+                    <FormField label="Quarters end in">
+                      <select
+                        className="input"
+                        value={acc.vatStagger}
+                        onChange={fa("vatStagger", true)}
+                      >
+                        {Object.entries(STAGGERS).map(([v, l]) => (
+                          <option key={v} value={v}>
+                            {l}
+                          </option>
+                        ))}
+                      </select>
+                    </FormField>
+                  )}
+                </FormGrid>
+                <p className="text-xs text-gray-500 dark:text-gray-400 -mt-1">
+                  Current VAT period: <b>{curVat.label}</b> · return and payment
+                  due <b>{fmtDay(curVat.dueDate)}</b>
+                </p>
+              </>
+            )}
+
+            {/* Year end and PAYE */}
+            <FormGrid cols={2}>
+              <FormField label="Financial year ends (last day of)">
+                <select
+                  className="input"
+                  value={acc.yearEndMonth}
+                  onChange={fa("yearEndMonth", true)}
+                >
+                  {MONTHS.map((m, i) => (
+                    <option key={m} value={i}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+              <FormField label="PAYE paid to HMRC">
+                <select
+                  className="input"
+                  value={acc.payeFrequency}
+                  onChange={fa("payeFrequency")}
+                >
+                  <option value="none">No payroll</option>
+                  <option value="monthly">Monthly</option>
+                  <option value="quarterly">Quarterly</option>
+                </select>
+              </FormField>
+            </FormGrid>
+            <p className="text-xs text-gray-500 dark:text-gray-400 -mt-1">
+              Current financial year: <b>{fmtDay(curFy.start)}</b> to{" "}
+              <b>{fmtDay(curFy.end)}</b>
+            </p>
+
+            {/* Home office */}
+            <div className="pt-2 border-t border-gray-100 dark:border-gray-700">
+              <p className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                Working from home
+              </p>
+              <FormGrid cols={3}>
+                <FormField label="Flat rate (£ a week)">
+                  <input
+                    className="input"
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    value={acc.homeOffice.flatWeekly}
+                    onChange={fSub("homeOffice", "flatWeekly")}
+                  />
+                </FormField>
+                <FormField label="Share of bills (%)">
+                  <input
+                    className="input"
+                    type="number"
+                    inputMode="decimal"
+                    step="1"
+                    value={acc.homeOffice.percent}
+                    onChange={fSub("homeOffice", "percent")}
+                  />
+                </FormField>
+                <FormField label="Method claimed">
+                  <select
+                    className="input"
+                    value={acc.homeOffice.claimed}
+                    onChange={fSub("homeOffice", "claimed")}
+                  >
+                    <option value="flat">Flat rate</option>
+                    <option value="percent">Share of bills</option>
+                  </select>
+                </FormField>
+              </FormGrid>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                Both are worked out every month; only the claimed one counts as
+                an expense.
+              </p>
+            </div>
+
+            {/* Mileage */}
+            <div className="pt-2 border-t border-gray-100 dark:border-gray-700">
+              <p className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                Mileage rates (£ a mile)
+              </p>
+              <FormGrid cols={3}>
+                <FormField
+                  label={`Car — first ${Number(acc.mileage.carThreshold).toLocaleString("en-GB")} miles`}
+                >
+                  <input
+                    className="input"
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    value={acc.mileage.carFirst}
+                    onChange={fSub("mileage", "carFirst")}
+                  />
+                </FormField>
+                <FormField label="Car — after that">
+                  <input
+                    className="input"
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    value={acc.mileage.carAfter}
+                    onChange={fSub("mileage", "carAfter")}
+                  />
+                </FormField>
+                <FormField label="Miles at the higher rate">
+                  <input
+                    className="input"
+                    type="number"
+                    inputMode="numeric"
+                    value={acc.mileage.carThreshold}
+                    onChange={fSub("mileage", "carThreshold")}
+                  />
+                </FormField>
+                <FormField label="Motorcycle">
+                  <input
+                    className="input"
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    value={acc.mileage.motorcycle}
+                    onChange={fSub("mileage", "motorcycle")}
+                  />
+                </FormField>
+                <FormField label="Bicycle">
+                  <input
+                    className="input"
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    value={acc.mileage.bicycle}
+                    onChange={fSub("mileage", "bicycle")}
+                  />
+                </FormField>
+              </FormGrid>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                Per tax year (6 April – 5 April). Pre-filled with HMRC&apos;s
+                approved rates — change them if HMRC does.
+              </p>
+            </div>
           </div>
 
           {/* Bank details */}
