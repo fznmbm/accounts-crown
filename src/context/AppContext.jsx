@@ -1351,6 +1351,62 @@ export function AppProvider({ children }) {
     monthCloses,
   };
 
+  // ── Closed months (Month Close) ─────────────────────────────────────────
+  // Changing attendance, allocations or invoices in a closed month asks for
+  // a reason first (MonthLock registers the question). The reason goes in
+  // the Audit log. Payments arriving on invoices don't count as a change.
+  const monthLockRef = useRef(null);
+  const lastLockCancel = useRef(0);
+  const registerMonthLock = (fn) => {
+    monthLockRef.current = fn;
+  };
+  const MON = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
+  // Closed months that a change from prev → next touches
+  const closedMonthsTouched = (prev, next, toDb, ignore = []) => {
+    const closes = (latest.current.monthCloses || []).filter(
+      (c) => c.status === "closed",
+    );
+    if (closes.length === 0) return [];
+    const closeOf = (r) =>
+      r && closes.find((c) => c.month === r.month && c.year === r.year);
+    const strip = (r) => {
+      const o = { ...toDb(r, effectiveUserId) };
+      ignore.forEach((k) => delete o[k]);
+      return JSON.stringify(o);
+    };
+    const prevById = new Map(prev.map((r) => [r.id, r]));
+    const seen = new Set();
+    const hits = new Map();
+    next.forEach((r) => {
+      seen.add(r.id);
+      const p = prevById.get(r.id);
+      if (p === r || (p && strip(p) === strip(r))) return;
+      [p, r].forEach((x) => {
+        const c = closeOf(x);
+        if (c) hits.set(c.id, c);
+      });
+    });
+    prev.forEach((p) => {
+      if (seen.has(p.id)) return;
+      const c = closeOf(p);
+      if (c) hits.set(c.id, c);
+    });
+    return [...hits.values()];
+  };
+
   // Builds a setter for one table. Returns true when saved, false on failure.
   // On failure: shows an error and reloads that table, so the screen shows
   // what is really in the database.
@@ -1360,6 +1416,7 @@ export function AppProvider({ children }) {
       allowDelete = true,
       entity = null,
       sort = null,
+      lock = null, // { label, ignore: [db columns that don't count] }
     } = opts;
     const save = async (next, audit) => {
       const prev = latest.current[key] || [];
@@ -1372,6 +1429,22 @@ export function AppProvider({ children }) {
           },
         );
         return false;
+      }
+      // Closed month? Ask why before changing anything
+      let lockHits = [];
+      let lockReason = null;
+      if (lock && monthLockRef.current) {
+        lockHits = closedMonthsTouched(prev, next, toDb, lock.ignore);
+        if (lockHits.length) {
+          lockReason = await monthLockRef.current({
+            periods: lockHits,
+            what: lock.label,
+          });
+          if (lockReason == null) {
+            lastLockCancel.current = Date.now();
+            return false;
+          }
+        }
       }
       latest.current[key] = next;
       setRaw(next);
@@ -1414,6 +1487,14 @@ export function AppProvider({ children }) {
           audit.label,
           audit.changes,
         );
+      for (const c of lockHits)
+        await addAuditEntry(
+          "update",
+          "month",
+          c.id,
+          `Changed ${lock.label} in closed month ${MON[c.month]} ${c.year}`,
+          { Reason: lockReason },
+        );
       return true;
     };
     // Register the save straight away, so a "saved" message waits for it
@@ -1434,7 +1515,14 @@ export function AppProvider({ children }) {
     invoiceToDb,
     invoiceFromDb,
     setRawInvoices,
-    { entity: "invoice" },
+    {
+      entity: "invoice",
+      // Payments arriving (remittances) and invoice notes don't need a reason
+      lock: {
+        label: "invoices",
+        ignore: ["paid_amount", "status", "remittance_id", "notes"],
+      },
+    },
   );
   const setPayments = makeSetter(
     "payments",
@@ -1458,6 +1546,7 @@ export function AppProvider({ children }) {
     allocationToDb,
     allocationFromDb,
     setRawAllocations,
+    { lock: { label: "allocations" } },
   );
   const setPoHistory = makeSetter(
     "poHistory",
@@ -1481,7 +1570,7 @@ export function AppProvider({ children }) {
     attendanceToDb,
     attendanceFromDb,
     setRawAttendance,
-    { allowDelete: false },
+    { allowDelete: false, lock: { label: "attendance" } },
   );
   const setHolidays = makeSetter(
     "holidays",
@@ -1599,6 +1688,9 @@ export function AppProvider({ children }) {
 
   const removeAttendance = async (ids) => {
     if (!ids || ids.length === 0) return true;
+    // The screen change just before this was cancelled at the closed-month
+    // question — don't delete in the database either
+    if (Date.now() - lastLockCancel.current < 5000) return false;
     if (!navigator.onLine) {
       toast.error(
         "You're offline — attendance wasn't deleted. Reconnect and try again.",
@@ -1699,6 +1791,7 @@ export function AppProvider({ children }) {
         setPoHistory,
         auditLog,
         addAuditEntry,
+        registerMonthLock,
         pupils,
         setPupils,
         attendance,

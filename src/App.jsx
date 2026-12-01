@@ -3,6 +3,7 @@ import { Toaster } from "sonner";
 import { AppProvider } from "./context/AppContext";
 import { ConfirmProvider } from "./context/ConfirmContext";
 import { NotesProvider } from "./context/NotesContext";
+import MonthLock from "./components/MonthLock";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import Login from "./pages/Login";
 import Layout from "./components/Layout";
@@ -38,6 +39,7 @@ function ProtectedRoutes() {
   return (
     <ConfirmProvider>
       <AppProvider>
+        <MonthLock />
         <NotesProvider>
           <Routes>
             <Route path="/" element={<Layout />}>
