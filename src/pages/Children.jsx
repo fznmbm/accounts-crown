@@ -6,6 +6,7 @@ import Modal, { FormField, FormGrid, ModalFooter } from "../components/Modal";
 import Badge from "../components/Badge";
 import EmptyState from "../components/EmptyState";
 import { uid, fmtD } from "../lib/utils";
+import { toast } from "sonner";
 import DocumentUploader from "../components/DocumentUploader";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"];
@@ -94,7 +95,14 @@ export default function Children() {
   };
 
   const save = () => {
-    if (!form.firstName || !form.lastName) return;
+    const missing = [
+      !form.firstName && "First name",
+      !form.lastName && "Last name",
+    ].filter(Boolean);
+    if (missing.length) {
+      toast.error(`Please fill in: ${missing.join(", ")}`);
+      return;
+    }
     const record = {
       id: editing?.id || uid(),
       routeId,

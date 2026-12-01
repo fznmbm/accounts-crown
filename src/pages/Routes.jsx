@@ -119,7 +119,14 @@ export default function Routes() {
   };
 
   const save = async () => {
-    if (!form.number || !form.name) return;
+    const missing = [
+      !form.number && "Route number",
+      !form.name && "Route name",
+    ].filter(Boolean);
+    if (missing.length) {
+      toast.error(`Please fill in: ${missing.join(", ")}`);
+      return;
+    }
     const duplicate = routes.find(
       (r) => r.number === form.number && r.id !== editing?.id,
     );
@@ -233,7 +240,10 @@ export default function Routes() {
   };
 
   const saveNewPO = () => {
-    if (!poForm.poNumber || !poRoute) return;
+    if (!poForm.poNumber || !poRoute) {
+      toast.error("Please fill in: PO number");
+      return;
+    }
     // Close out current PO in history
     const today = new Date().toISOString().split("T")[0];
     const existing = poHistory.filter((p) => p.routeId === poRoute.id);

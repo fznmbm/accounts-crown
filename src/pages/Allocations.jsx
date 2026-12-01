@@ -330,8 +330,17 @@ export default function Allocations() {
     setEditing(null);
   };
 
-  const save = () => {
-    if (!form.routeId || !form.regularStaffId || !form.totalDays) return;
+  const save = async () => {
+    // Say what's missing instead of doing nothing
+    const missing = [
+      !form.routeId && "Route",
+      !form.regularStaffId && "Regular driver",
+      !(Number(form.totalDays) > 0) && "Total days",
+    ].filter(Boolean);
+    if (missing.length) {
+      toast.error(`Please fill in: ${missing.join(", ")}`);
+      return;
+    }
     const route = getRoute(form.routeId);
     const regularDays = Number(form.regularDays) || 0;
     const regularRate = Number(form.regularRate) || 0;
@@ -401,11 +410,13 @@ export default function Allocations() {
       createdAt: editing?.createdAt || Date.now(),
     };
 
-    setAllocations(
+    const ok = await setAllocations(
       editing
         ? allocations.map((a) => (a.id === editing.id ? record : a))
         : [...allocations, record],
     );
+    // Not saved (or cancelled at the closed-month question): keep the form
+    if (ok === false) return;
     toast.success(editing ? "Allocation updated." : "Allocation created.");
     close();
   };

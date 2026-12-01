@@ -109,7 +109,10 @@ export default function Staff() {
   };
 
   const save = () => {
-    if (!form.name) return;
+    if (!form.name) {
+      toast.error("Please fill in: Full name");
+      return;
+    }
     const record = {
       id: editing?.id || uid(),
       ...form,

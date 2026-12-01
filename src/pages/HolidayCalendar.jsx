@@ -141,12 +141,18 @@ export default function HolidayCalendar() {
   };
 
   const save = async () => {
-    if (!form.label) return;
+    if (!form.label) {
+      toast.error("Please fill in: Description");
+      return;
+    }
     const allRoutes = form.allRoutes === true || form.allRoutes === "true";
 
     if (form.isRange && !editing) {
       // Range mode — create one record per working day in range
-      if (!form.dateFrom || !form.dateTo) return;
+      if (!form.dateFrom || !form.dateTo) {
+        toast.error("Please choose both the From and To dates.");
+        return;
+      }
       const from = new Date(form.dateFrom);
       const to = new Date(form.dateTo);
       if (to < from) {
@@ -199,7 +205,10 @@ export default function HolidayCalendar() {
     }
 
     // Single day mode
-    if (!form.date) return;
+    if (!form.date) {
+      toast.error("Please choose a date.");
+      return;
+    }
     const [y, m] = form.date.split("-");
     const record = {
       id: editing?.id || uid(),

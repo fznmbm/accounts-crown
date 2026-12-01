@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { useApp } from "../context/AppContext";
 import Modal, { FormField, ModalFooter } from "./Modal";
 import { MONTHS } from "../lib/utils";
@@ -22,7 +23,11 @@ export default function MonthLock() {
     if (!registerMonthLock) return;
     registerMonthLock(({ periods, what }) => {
       const now = Date.now();
-      const known = periods.map((c) => remembered.current.get(c.id));
+      // Remembered per month AND per kind of change (attendance /
+      // allocations / invoices), so each gets its own reason
+      const known = periods.map((c) =>
+        remembered.current.get(`${c.id}:${what}`),
+      );
       if (known.every((k) => k && k.until > now)) {
         return Promise.resolve(known[0].reason);
       }
@@ -42,12 +47,16 @@ export default function MonthLock() {
   const finish = (value) => {
     if (value != null) {
       ask.periods.forEach((c) =>
-        remembered.current.set(c.id, {
+        remembered.current.set(`${c.id}:${ask.what}`, {
           reason: value,
           until: Date.now() + REMEMBER_MS,
         }),
       );
     }
+    if (value == null)
+      toast(
+        `Not changed — ${names} ${ask.periods.length === 1 ? "is" : "are"} closed.`,
+      );
     ask.resolve(value);
     setAsk(null);
   };
