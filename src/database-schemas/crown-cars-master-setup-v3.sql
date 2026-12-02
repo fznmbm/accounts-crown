@@ -1420,3 +1420,63 @@ drop trigger if exists trg_stamp_row on public.expenses;
 create trigger trg_stamp_row
   before insert or update on public.expenses
   for each row execute function public.stamp_row();
+
+
+-- ============================================================
+-- 21. UPDATE 2026-12-02 — paid add-ons on licences (Company Accounts)
+-- PLATFORM / Crown Cars database ONLY. v3 file only — client and demo
+-- files skip section 21. Safe to run more than once.
+--   features     → what each site is told it may use, e.g. {"accounts": true}
+--   addon_setup  → platform owner's private setup checklist (never sent to sites)
+-- ============================================================
+
+alter table public.licences add column if not exists features    jsonb not null default '{}'::jsonb;
+alter table public.licences add column if not exists addon_setup jsonb not null default '{}'::jsonb;
+
+-- Return type changes, so the old function must be dropped first
+drop function if exists public.validate_licence(text);
+create function public.validate_licence(p_key text)
+returns table(client_name text, plan text, status text, expires_at text, features jsonb)
+language sql stable security definer set search_path = public as $$
+  select l.client_name::text, l.plan::text, l.status::text, l.expires_at::text,
+         coalesce(l.features, '{}'::jsonb)
+  from licences l
+  where l.licence_key = p_key
+  limit 1;
+$$;
+grant execute on function public.validate_licence(text) to anon, authenticated;
+
+-- A site reports whether its add-on storage works (ticks "Connected" on the
+-- sys-admin page). Only known add-ons, only the licence with that key.
+create or replace function public.report_addon_check(p_key text, p_addon text, p_ok boolean)
+returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_addon not in ('accounts') then
+    return;
+  end if;
+  update licences
+     set addon_setup = coalesce(addon_setup, '{}'::jsonb)
+       || jsonb_build_object(
+            p_addon,
+            coalesce(addon_setup -> p_addon, '{}'::jsonb)
+              || jsonb_build_object('connected', p_ok, 'checked_at', now())
+          )
+   where licence_key = p_key;
+end;
+$$;
+grant execute on function public.report_addon_check(text, text, boolean) to anon, authenticated;
+
+-- Switch Company Accounts on for Crown Cars, the Sunrise demo and XYZ test
+update public.licences
+   set features    = coalesce(features, '{}'::jsonb) || '{"accounts": true}'::jsonb,
+       addon_setup = coalesce(addon_setup, '{}'::jsonb)
+         || jsonb_build_object('accounts',
+              coalesce(addon_setup -> 'accounts', '{}'::jsonb)
+                || jsonb_build_object('since', coalesce(addon_setup -> 'accounts' ->> 'since', current_date::text)))
+ where client_name ilike '%crown%'
+    or client_name ilike '%sunrise%'
+    or client_name ilike '%xyz%';
+
+-- Check: each of the three should show {"accounts": true}
+select client_name, plan, status, features from public.licences order by client_name;

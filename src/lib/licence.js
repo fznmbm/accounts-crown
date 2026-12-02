@@ -15,12 +15,41 @@ const platformClient = createClient(
   },
 );
 
+// Paid add-ons from the last good check, so they still show during offline grace
+const FEATURES_KEY = "cc_licence_features";
+
+function rememberFeatures(features) {
+  try {
+    localStorage.setItem(FEATURES_KEY, JSON.stringify(features || {}));
+  } catch {
+    /* storage full or blocked — not important */
+  }
+}
+
+function rememberedFeatures() {
+  try {
+    return JSON.parse(localStorage.getItem(FEATURES_KEY) || "{}") || {};
+  } catch {
+    return {};
+  }
+}
+
+// Does this licence include a paid add-on? e.g. hasFeature(client, "accounts")
+export function hasFeature(client, name) {
+  return !!client?.features?.[name];
+}
+
 // If the licence server can't be reached, allow 24 hours from the last good check
 function offlineGrace() {
   const lastCheck = localStorage.getItem("cc_last_valid_check");
   if (lastCheck) {
     const hoursSince = (Date.now() - parseInt(lastCheck)) / 1000 / 60 / 60;
-    if (hoursSince < 24) return { valid: true, reason: "offline_grace" };
+    if (hoursSince < 24)
+      return {
+        valid: true,
+        reason: "offline_grace",
+        client: { features: rememberedFeatures() },
+      };
   }
   return { valid: false, reason: "unreachable" };
 }
@@ -59,7 +88,9 @@ export async function validateLicence(licenceKey) {
       }
     }
 
-    return { valid: true, client: licence };
+    const features = licence.features || {};
+    rememberFeatures(features);
+    return { valid: true, client: { ...licence, features } };
   } catch (e) {
     console.error("Licence check failed:", e);
     return offlineGrace();
