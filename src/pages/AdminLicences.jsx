@@ -33,6 +33,56 @@ const EMPTY = {
   notes: "",
 };
 
+// Paid add-ons. "steps" is the manual setup checklist (B2 receipt storage).
+const ADDONS = [
+  {
+    key: "accounts",
+    label: "Company Accounts",
+    desc: "Expenses with receipts, VAT, director's loan, payroll, accountant pack.",
+    steps: [
+      {
+        key: "bucket",
+        label: "B2 bucket created",
+        hint: "One private bucket for this client only.",
+      },
+      {
+        key: "appkey",
+        label: "B2 key created",
+        hint: "Restricted to that one bucket, read and write.",
+      },
+      {
+        key: "cors",
+        label: "CORS set",
+        hint: "Run set_cors.py with their bucket and site address.",
+      },
+      {
+        key: "secrets",
+        label: "Secrets added",
+        hint: "In THEIR Supabase: B2_KEY_ID, B2_APP_KEY, B2_BUCKET, B2_ENDPOINT, B2_REGION.",
+      },
+      {
+        key: "function",
+        label: "Function deployed",
+        hint: "Deploy receipt-url to THEIR Supabase project.",
+      },
+    ],
+  },
+];
+
+const ukDate = (d) => (d ? new Date(d).toLocaleDateString("en-GB") : "");
+
+// Short label for the table: "—", "Setup 3/5", "Connected ✓", "Test failed"
+function addonSummary(l, a) {
+  if (!l.features?.[a.key]) return null;
+  const setup = l.addon_setup?.[a.key] || {};
+  if (setup.connected === true)
+    return { text: "Connected ✓", cls: "chip-green" };
+  if (setup.connected === false)
+    return { text: "Test failed", cls: "chip-red" };
+  const done = a.steps.filter((s) => setup[s.key]).length;
+  return { text: `Setup ${done}/${a.steps.length}`, cls: "chip-amber" };
+}
+
 function generateKey(name) {
   const slug = name
     .toUpperCase()
@@ -50,6 +100,8 @@ export default function AdminLicences() {
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
+  const [addonsId, setAddonsId] = useState(null); // licence id with the Add-ons window open
+  const [busy, setBusy] = useState(false);
   const { user } = useAuth();
   const showConfirm = useConfirm();
 
@@ -89,7 +141,7 @@ export default function AdminLicences() {
       );
       return false;
     }
-    toast.success(successMsg);
+    if (successMsg) toast.success(successMsg);
     await loadLicences();
     return true;
   };
@@ -121,6 +173,9 @@ export default function AdminLicences() {
       id: editing?.id || `client-${Date.now()}`,
       created_at: editing?.created_at || Date.now(),
     };
+    // Add-ons are changed only in the Add-ons window, never by this form
+    delete record.features;
+    delete record.addon_setup;
     const ok = editing
       ? await run(
           supabase.from("licences").update(record).eq("id", editing.id),
@@ -166,6 +221,53 @@ export default function AdminLicences() {
     );
   };
 
+  // ── Add-ons ───────────────────────────────────────────────────
+  const addonLic = licences.find((l) => l.id === addonsId) || null;
+
+  const toggleAddon = async (l, a) => {
+    const on = !l.features?.[a.key];
+    if (!on) {
+      const yes = await showConfirm({
+        title: `Switch off ${a.label}?`,
+        message: `${l.client_name} will see it as a locked add-on next time they open the app. Their data is kept, just hidden — switching it back on brings everything back.`,
+        type: "danger",
+        confirmLabel: "Switch off",
+      });
+      if (!yes) return;
+    }
+    const setup = { ...(l.addon_setup || {}) };
+    const mine = { ...(setup[a.key] || {}) };
+    if (on && !mine.since) mine.since = new Date().toISOString().slice(0, 10);
+    setup[a.key] = mine;
+    setBusy(true);
+    await run(
+      supabase
+        .from("licences")
+        .update({
+          features: { ...(l.features || {}), [a.key]: on },
+          addon_setup: setup,
+        })
+        .eq("id", l.id),
+      on
+        ? `${a.label} switched on — they'll see it next time they open the app.`
+        : `${a.label} switched off.`,
+    );
+    setBusy(false);
+  };
+
+  const toggleStep = async (l, a, step) => {
+    const setup = { ...(l.addon_setup || {}) };
+    const mine = { ...(setup[a.key] || {}) };
+    mine[step] = !mine[step];
+    setup[a.key] = mine;
+    setBusy(true);
+    await run(
+      supabase.from("licences").update({ addon_setup: setup }).eq("id", l.id),
+      null,
+    );
+    setBusy(false);
+  };
+
   // Stats
   const active = licences.filter((l) => l.status === "active").length;
   const suspended = licences.filter((l) => l.status === "suspended").length;
@@ -192,10 +294,10 @@ export default function AdminLicences() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-950 p-6">
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-950 p-4 sm:p-6">
       <div className="max-w-6xl mx-auto space-y-6">
         {/* Header */}
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
             <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">
               Licence Management
@@ -210,7 +312,7 @@ export default function AdminLicences() {
         </div>
 
         {/* Stats */}
-        <div className="grid grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
           {[
             {
               label: "Total clients",
@@ -243,7 +345,7 @@ export default function AdminLicences() {
         </div>
 
         {/* Licences table */}
-        <div className="card overflow-hidden">
+        <div className="card overflow-x-auto">
           {loading ? (
             <div className="text-center py-12 text-gray-400 dark:text-gray-500 text-sm">
               Loading…
@@ -261,6 +363,7 @@ export default function AdminLicences() {
                   <th className="th">Plan</th>
                   <th className="th">Status</th>
                   <th className="th">Expires</th>
+                  <th className="th">Add-ons</th>
                   <th className="th">Domain</th>
                   <th className="th">Contact</th>
                   <th className="th"></th>
@@ -327,6 +430,33 @@ export default function AdminLicences() {
                           <span className="muted">—</span>
                         )}
                       </td>
+                      <td className="td">
+                        <button
+                          className="flex flex-col items-start gap-1 text-left"
+                          onClick={() => setAddonsId(l.id)}
+                          title="Manage add-ons"
+                        >
+                          {ADDONS.map((a) => {
+                            const sum = addonSummary(l, a);
+                            return sum ? (
+                              <span
+                                key={a.key}
+                                className="flex items-center gap-1 whitespace-nowrap"
+                              >
+                                <span className="text-xs font-medium text-gray-700 dark:text-gray-300">
+                                  {a.label}
+                                </span>
+                                <span className={sum.cls}>{sum.text}</span>
+                              </span>
+                            ) : null;
+                          })}
+                          {!ADDONS.some((a) => l.features?.[a.key]) && (
+                            <span className="text-xs text-blue-600 dark:text-blue-400 hover:underline">
+                              None · manage
+                            </span>
+                          )}
+                        </button>
+                      </td>
                       <td className="td text-xs text-gray-500 dark:text-gray-400">
                         {l.domain || "—"}
                       </td>
@@ -340,6 +470,12 @@ export default function AdminLicences() {
                             onClick={() => openEdit(l)}
                           >
                             Edit
+                          </button>
+                          <button
+                            className="btn-ghost text-xs"
+                            onClick={() => setAddonsId(l.id)}
+                          >
+                            Add-ons
                           </button>
                           {l.status === "active" ? (
                             <button
@@ -374,6 +510,151 @@ export default function AdminLicences() {
           )}
         </div>
       </div>
+
+      {/* Add-ons window */}
+      {addonLic && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/50 backdrop-blur-sm"
+          onClick={(e) => e.target === e.currentTarget && setAddonsId(null)}
+        >
+          <div className="bg-white dark:bg-gray-800 rounded-t-2xl sm:rounded-2xl shadow-xl w-full max-w-lg border border-gray-100 dark:border-gray-700 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 dark:border-gray-700">
+              <div>
+                <h2 className="text-base font-semibold text-gray-900 dark:text-gray-100">
+                  Add-ons
+                </h2>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  {addonLic.client_name}
+                </p>
+              </div>
+              <button
+                onClick={() => setAddonsId(null)}
+                className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-2xl leading-none px-2"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="p-5 space-y-5">
+              {ADDONS.map((a) => {
+                const on = !!addonLic.features?.[a.key];
+                const setup = addonLic.addon_setup?.[a.key] || {};
+                const done = a.steps.filter((s) => setup[s.key]).length;
+                return (
+                  <div key={a.key} className="space-y-3">
+                    {/* On / off */}
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-gray-900 dark:text-gray-100">
+                          {a.label}
+                        </p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400">
+                          {a.desc}
+                        </p>
+                        {on && setup.since && (
+                          <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
+                            On since {ukDate(setup.since)}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={on}
+                        disabled={busy}
+                        onClick={() => toggleAddon(addonLic, a)}
+                        className={`relative shrink-0 w-12 h-7 rounded-full transition-colors disabled:opacity-50 ${on ? "bg-green-600" : "bg-gray-300 dark:bg-gray-600"}`}
+                      >
+                        <span
+                          className={`absolute top-0.5 left-0.5 w-6 h-6 rounded-full bg-white shadow transition-transform ${on ? "translate-x-5" : ""}`}
+                        />
+                      </button>
+                    </div>
+
+                    {/* Setup checklist */}
+                    {on && (
+                      <div className="rounded-xl border border-gray-200 dark:border-gray-700 p-3 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                            Receipt storage setup
+                          </p>
+                          <span className="text-xs text-gray-500 dark:text-gray-400">
+                            {done}/{a.steps.length}
+                          </span>
+                        </div>
+                        {a.steps.map((s) => (
+                          <label
+                            key={s.key}
+                            className="flex items-start gap-3 py-1 cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              className="mt-0.5 w-5 h-5 shrink-0"
+                              checked={!!setup[s.key]}
+                              disabled={busy}
+                              onChange={() => toggleStep(addonLic, a, s.key)}
+                            />
+                            <span className="min-w-0">
+                              <span className="block text-sm text-gray-800 dark:text-gray-200">
+                                {s.label}
+                              </span>
+                              <span className="block text-xs text-gray-500 dark:text-gray-400 break-words">
+                                {s.hint}
+                              </span>
+                            </span>
+                          </label>
+                        ))}
+
+                        {/* Reported by their app automatically */}
+                        <div className="pt-2 mt-1 border-t border-gray-100 dark:border-gray-700 text-sm">
+                          {setup.connected === true ? (
+                            <p className="text-green-700 dark:text-green-400 font-medium">
+                              ✓ Connected
+                              <span className="block text-xs font-normal text-gray-500 dark:text-gray-400">
+                                Their app confirmed receipts work ·{" "}
+                                {ukDate(setup.checked_at)}
+                              </span>
+                            </p>
+                          ) : setup.connected === false ? (
+                            <p className="text-red-600 dark:text-red-400 font-medium">
+                              ✗ Last test failed
+                              <span className="block text-xs font-normal text-gray-500 dark:text-gray-400">
+                                {ukDate(setup.checked_at)} · check the steps
+                                above, then open Settings in their app to test
+                                again
+                              </span>
+                            </p>
+                          ) : (
+                            <p className="text-gray-500 dark:text-gray-400">
+                              Not tested yet
+                              <span className="block text-xs">
+                                Ticks itself when their app first connects to
+                                receipt storage.
+                              </span>
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="px-5 pb-5">
+              <p className="text-xs text-gray-400 dark:text-gray-500 mb-3">
+                Changes reach their app next time it's opened or refreshed.
+              </p>
+              <button
+                className="btn-secondary w-full sm:w-auto"
+                onClick={() => setAddonsId(null)}
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal */}
       {showModal && (

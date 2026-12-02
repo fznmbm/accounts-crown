@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { validateLicence } from "../lib/licence";
+import { validateLicence, hasFeature } from "../lib/licence";
 import { CONFIG } from "../config";
 
 const LicenceContext = createContext(null);
@@ -129,7 +129,10 @@ export function LicenceProvider({ children }) {
   useEffect(() => {
     validateLicence(CONFIG.licenceKey).then((result) => {
       if (result.valid) {
-        localStorage.setItem("cc_last_valid_check", String(Date.now()));
+        // Offline grace must not move the clock forward — only a real check does
+        if (result.reason !== "offline_grace")
+          localStorage.setItem("cc_last_valid_check", String(Date.now()));
+        setClient(result.client || null);
         setStatus("valid");
       } else {
         setReason(result.reason);
@@ -169,3 +172,7 @@ export function LicenceProvider({ children }) {
 }
 
 export const useLicence = () => useContext(LicenceContext);
+
+// Is a paid add-on switched on for this site? e.g. useFeature("accounts")
+export const useFeature = (name) =>
+  hasFeature(useContext(LicenceContext)?.client, name);
