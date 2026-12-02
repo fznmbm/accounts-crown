@@ -19,6 +19,7 @@ import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
 import { useFeature } from "../context/LicenceContext";
 import { AddonBadge } from "../components/AddonGate";
+import { testReceiptStorage } from "../lib/receipts";
 
 // function MigrateButton() {
 //   const {
@@ -373,6 +374,13 @@ export default function Settings() {
   // Accounts settings (Phase 2) live in form.accounts
   const acc = accountsSettings(form);
   const accountsOn = useFeature("accounts");
+  // Receipt storage check: null | { testing } | { ok, message, at }
+  const [receiptTest, setReceiptTest] = useState(null);
+  const runReceiptTest = async () => {
+    setReceiptTest({ testing: true });
+    const r = await testReceiptStorage();
+    setReceiptTest({ ...r, at: new Date() });
+  };
   const setAcc = (patch) =>
     setForm((p) => ({ ...p, accounts: { ...accountsSettings(p), ...patch } }));
   const fa =
@@ -805,6 +813,50 @@ export default function Settings() {
                   Per tax year (6 April – 5 April). Pre-filled with HMRC&apos;s
                   approved rates — change them if HMRC does.
                 </p>
+              </div>
+
+              {/* Receipt storage */}
+              <div className="pt-3 border-t border-gray-100 dark:border-gray-700 space-y-2">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
+                      Receipt storage
+                    </p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      Where expense receipt photos are kept, privately.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-secondary text-sm"
+                    onClick={runReceiptTest}
+                    disabled={receiptTest?.testing}
+                  >
+                    {receiptTest?.testing ? "Testing…" : "Test receipt storage"}
+                  </button>
+                </div>
+                {receiptTest && !receiptTest.testing && (
+                  <p
+                    className={`text-sm rounded-lg px-3 py-2 ${
+                      receiptTest.ok
+                        ? "bg-green-50 text-green-800 dark:bg-green-900/20 dark:text-green-300"
+                        : receiptTest.reason === "not_configured"
+                          ? "bg-gray-50 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                          : "bg-red-50 text-red-800 dark:bg-red-900/20 dark:text-red-300"
+                    }`}
+                  >
+                    {receiptTest.ok
+                      ? "✓ Receipts: connected — uploading and removing both work."
+                      : receiptTest.message}
+                    <span className="block text-xs opacity-70 mt-0.5">
+                      Checked{" "}
+                      {receiptTest.at.toLocaleTimeString("en-GB", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                  </p>
+                )}
               </div>
             </div>
           ) : (
