@@ -19,6 +19,12 @@ import {
   PAID_FROM,
   splitGross,
 } from "../lib/accounts";
+import {
+  uploadReceipt,
+  openReceipt,
+  deleteReceipt,
+  RECEIPT_ACCEPT,
+} from "../lib/receipts";
 
 // Business expenses (Phase 2, P2-06 / P2-08). You type the gross (what you
 // paid) and pick the VAT rate; net and VAT are worked out. Only expenses with
@@ -43,6 +49,8 @@ const EMPTY = {
   hasVatReceipt: true,
   paidFrom: "company_bank",
   notes: "",
+  receiptPath: null,
+  receiptName: null,
 };
 
 const fmtDate = (d) =>
@@ -122,6 +130,53 @@ export default function Expenses() {
   const [editing, setEditing] = useState(null);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
+  // ── Receipt (uploaded straight away, kept only if the form is saved) ──
+  const [uploading, setUploading] = useState(false);
+  // A receipt uploaded in this form that isn't saved on the expense yet
+  const isNewUpload = (path) => !!path && path !== editing?.receiptPath;
+
+  const addReceipt = async (file) => {
+    if (!file) return;
+    setUploading(true);
+    try {
+      const old = form.receiptPath;
+      const { path, name } = await uploadReceipt(file);
+      setForm((f) => ({ ...f, receiptPath: path, receiptName: name }));
+      if (isNewUpload(old)) deleteReceipt(old).catch(() => {});
+      toast.success(
+        editing ? "Receipt added — press Save to keep it." : "Receipt added.",
+      );
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setUploading(false);
+    }
+  };
+  const pickReceipt = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // lets the same file be picked again
+    addReceipt(file);
+  };
+  const removeReceiptFromForm = () => {
+    if (isNewUpload(form.receiptPath))
+      deleteReceipt(form.receiptPath).catch(() => {});
+    setForm((f) => ({ ...f, receiptPath: null, receiptName: null }));
+  };
+  const viewReceipt = (path) =>
+    openReceipt(path).catch((e) => toast.error(e.message));
+
+  // Closing without saving removes a receipt uploaded in this form
+  const closeForm = () => {
+    if (uploading) {
+      toast.error("Please wait for the receipt to finish uploading.");
+      return false;
+    }
+    if (form && isNewUpload(form.receiptPath))
+      deleteReceipt(form.receiptPath).catch(() => {});
+    setForm(null);
+    return true;
+  };
+
   const suppliers = useMemo(
     () => [...new Set(expenses.map((e) => e.supplier).filter(Boolean))].sort(),
     [expenses],
@@ -178,6 +233,10 @@ export default function Expenses() {
     : null;
 
   const save = async () => {
+    if (uploading) {
+      toast.error("Please wait for the receipt to finish uploading.");
+      return;
+    }
     const missing = [
       !form.date && "Date",
       !form.supplier.trim() && "Supplier",
@@ -205,8 +264,8 @@ export default function Expenses() {
       vatRate: form.vatChoice === "custom" ? null : Number(form.vatChoice),
       hasVatReceipt: split.vat > 0 && !!form.hasVatReceipt,
       paidFrom: form.paidFrom,
-      receiptPath: editing?.receiptPath || null,
-      receiptName: editing?.receiptName || null,
+      receiptPath: form.receiptPath || null,
+      receiptName: form.receiptPath ? form.receiptName || "Receipt" : null,
       notes: form.notes || "",
     };
     const ok = await setExpenses(
@@ -226,6 +285,11 @@ export default function Expenses() {
       },
     );
     if (ok === false) return;
+    // Replaced or removed receipt: the old file is no longer needed
+    if (editing?.receiptPath && editing.receiptPath !== rec.receiptPath)
+      deleteReceipt(editing.receiptPath).catch((err) =>
+        console.error("old receipt not removed:", err),
+      );
     toast.success(editing ? "Expense updated." : "Expense added.");
     setForm(null);
   };
@@ -233,7 +297,7 @@ export default function Expenses() {
   const remove = async (e) => {
     const yes = await showConfirm({
       title: "Delete this expense?",
-      message: `${e.supplier} · ${fmt(e.gross)} on ${fmtDate(e.date)}.`,
+      message: `${e.supplier} · ${fmt(e.gross)} on ${fmtDate(e.date)}.${e.receiptPath ? " Its receipt is deleted too." : ""}`,
       type: "danger",
       confirmLabel: "Delete",
     });
@@ -246,7 +310,12 @@ export default function Expenses() {
         label: `Expense deleted: ${e.supplier} ${fmt(e.gross)}`,
       },
     );
-    if (ok !== false) toast.success("Expense deleted.");
+    if (ok === false) return;
+    if (e.receiptPath)
+      deleteReceipt(e.receiptPath).catch((err) =>
+        console.error("receipt not removed:", err),
+      );
+    toast.success("Expense deleted.");
   };
 
   // ── Categories editor ─────────────────────────────────────────────────
@@ -472,6 +541,11 @@ export default function Expenses() {
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-gray-900 dark:text-gray-100 truncate">
+                          {e.receiptPath && (
+                            <span className="mr-1" title="Receipt attached">
+                              📎
+                            </span>
+                          )}
                           {e.supplier}
                         </p>
                         <p className="text-xs text-gray-500 dark:text-gray-400">
@@ -562,6 +636,15 @@ export default function Expenses() {
                           {fmt(e.gross)}
                         </td>
                         <td className="td whitespace-nowrap text-right">
+                          {e.receiptPath && (
+                            <button
+                              className="btn-ghost text-xs"
+                              onClick={() => viewReceipt(e.receiptPath)}
+                              title={`Open receipt: ${e.receiptName || ""}`}
+                            >
+                              📎
+                            </button>
+                          )}
                           <button
                             className="btn-ghost text-xs"
                             onClick={() => openEdit(e)}
@@ -620,7 +703,7 @@ export default function Expenses() {
       {form && (
         <Modal
           title={editing ? "Edit expense" : "Add expense"}
-          onClose={() => setForm(null)}
+          onClose={closeForm}
           size="md"
         >
           <div className="space-y-4">
@@ -772,9 +855,68 @@ export default function Expenses() {
                 onChange={(e) => set("notes", e.target.value)}
               />
             </FormField>
-            <p className="text-xs text-gray-400 dark:text-gray-500">
-              📎 Receipt photos come in the next update.
-            </p>
+            {/* Receipt */}
+            <div className="rounded-xl border border-dashed border-gray-300 dark:border-gray-600 p-3">
+              {uploading ? (
+                <p className="text-sm text-gray-500 dark:text-gray-400">
+                  ⏳ Uploading receipt…
+                </p>
+              ) : form.receiptPath ? (
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span aria-hidden="true">📎</span>
+                  <button
+                    type="button"
+                    className="min-w-0 flex-1 text-left text-sm text-blue-600 dark:text-blue-400 hover:underline truncate"
+                    onClick={() => viewReceipt(form.receiptPath)}
+                  >
+                    {form.receiptName || "Receipt"}
+                  </button>
+                  <label className="btn-ghost text-xs cursor-pointer">
+                    Replace
+                    <input
+                      type="file"
+                      accept={RECEIPT_ACCEPT}
+                      className="hidden"
+                      onChange={pickReceipt}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="btn-ghost text-xs text-red-600 dark:text-red-400"
+                    onClick={removeReceiptFromForm}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap gap-2">
+                    <label className="btn-secondary text-sm cursor-pointer sm:hidden">
+                      📷 Take photo
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        className="hidden"
+                        onChange={pickReceipt}
+                      />
+                    </label>
+                    <label className="btn-secondary text-sm cursor-pointer">
+                      📎 Add receipt
+                      <input
+                        type="file"
+                        accept={RECEIPT_ACCEPT}
+                        className="hidden"
+                        onChange={pickReceipt}
+                      />
+                    </label>
+                  </div>
+                  <p className="text-xs text-gray-400 dark:text-gray-500">
+                    Photo or PDF. Photos are made smaller automatically.
+                  </p>
+                </div>
+              )}
+            </div>
           </div>
           <ModalFooter>
             {editing && (
@@ -782,17 +924,16 @@ export default function Expenses() {
                 type="button"
                 className="btn-ghost text-red-600 dark:text-red-400 sm:mr-auto"
                 onClick={() => {
-                  setForm(null);
-                  remove(editing);
+                  if (closeForm()) remove(editing);
                 }}
               >
                 Delete
               </button>
             )}
-            <button className="btn-secondary" onClick={() => setForm(null)}>
+            <button className="btn-secondary" onClick={closeForm}>
               Cancel
             </button>
-            <button className="btn-primary" onClick={save}>
+            <button className="btn-primary" onClick={save} disabled={uploading}>
               {editing ? "Save" : "Add expense"}
             </button>
           </ModalFooter>

@@ -96,3 +96,18 @@ export async function validateLicence(licenceKey) {
     return offlineGrace();
   }
 }
+
+// Tells the platform whether this site's add-on storage works — ticks
+// "Connected" on the platform owner's licences page. Never blocks the app.
+export async function reportAddonCheck(licenceKey, addon, ok) {
+  if (!licenceKey) return;
+  try {
+    await platformClient.rpc("report_addon_check", {
+      p_key: licenceKey,
+      p_addon: addon,
+      p_ok: !!ok,
+    });
+  } catch {
+    /* not important — try again next time */
+  }
+}
