@@ -9,6 +9,8 @@ import { useNotes } from "../context/NotesContext";
 import { getExpectedSubmissions } from "../lib/monthStatus";
 import { dueReminders } from "../lib/notes";
 import { currentMonth, currentYear, MONTHS } from "../lib/utils";
+import { useFeature } from "../context/LicenceContext";
+import { AddonBadge } from "./AddonGate";
 
 const NAV = [
   { to: "/dashboard", label: "Dashboard" },
@@ -27,8 +29,8 @@ const NAV = [
   { to: "/applications", label: "Applications" },
   { to: "/invoice-submissions", label: "Invoice Submissions" },
   { to: "/reports", label: "Reports" },
-  { heading: "Accounts" },
-  { to: "/expenses", label: "Expenses" },
+  { heading: "Accounts", addon: "accounts" },
+  { to: "/expenses", label: "Expenses", addon: "accounts" },
   { heading: "System" },
   { to: "/audit", label: "Audit Log" },
 ];
@@ -159,6 +161,22 @@ export default function Layout() {
   const lastMonth = currentMonth() === 0 ? 11 : currentMonth() - 1;
   const lastMonthYear =
     currentMonth() === 0 ? currentYear() - 1 : currentYear();
+  // Company Accounts add-on: full section when on, one locked item when off
+  const accountsOn = useFeature("accounts");
+  const nav = useMemo(() => {
+    if (accountsOn) return NAV;
+    const out = [];
+    let lockedAdded = false;
+    for (const item of NAV) {
+      if (item.addon !== "accounts") out.push(item);
+      else if (!lockedAdded) {
+        out.push({ to: "/expenses", label: "Company Accounts", locked: true });
+        lockedAdded = true;
+      }
+    }
+    return out;
+  }, [accountsOn]);
+
   const missingInvoices = useMemo(
     () =>
       getExpectedSubmissions({
@@ -258,13 +276,14 @@ export default function Layout() {
 
         {/* Nav */}
         <nav className="flex-1 px-2 py-3 space-y-0.5 overflow-y-auto">
-          {NAV.map(({ to, label, heading }) =>
+          {nav.map(({ to, label, heading, addon, locked }) =>
             heading ? (
               <p
                 key={heading}
-                className="px-3 pt-4 pb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500"
+                className="flex items-center gap-1.5 px-3 pt-4 pb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500"
               >
                 {heading}
+                {addon && <AddonBadge />}
               </p>
             ) : (
               <NavLink
@@ -278,7 +297,17 @@ export default function Layout() {
                   }`
                 }
               >
-                <span>{label}</span>
+                {locked ? (
+                  <>
+                    <span className="flex items-center gap-1.5">
+                      <span aria-hidden="true">🔒</span>
+                      {label}
+                    </span>
+                    <AddonBadge />
+                  </>
+                ) : (
+                  <span>{label}</span>
+                )}
                 {label === "Notes" && notesDue > 0 && (
                   <span
                     className="ml-1 bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center"
