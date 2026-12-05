@@ -14,6 +14,13 @@ import {
 } from "../lib/utils";
 import { getExpectedSubmissions } from "../lib/monthStatus";
 import { toast } from "sonner";
+import DocumentUploader from "../components/DocumentUploader";
+import { useConfirm } from "../context/ConfirmContext";
+import { useAuth } from "../context/AuthContext";
+import {
+  generateOfficeStatementBlob,
+  statementFileName,
+} from "../lib/officeStatement";
 
 const STATUS_STYLE = {
   submitted:
@@ -69,6 +76,8 @@ export default function InvoiceSubmissions() {
     () => localStorage.getItem("sub_tab") || "submissions",
   );
   const [officeForm, setOfficeForm] = useState(null);
+  const showConfirm = useConfirm();
+  const { user } = useAuth();
 
   const [monthF, setMonthF] = useState(() => {
     const s = localStorage.getItem("sub_month");
@@ -454,8 +463,49 @@ export default function InvoiceSubmissions() {
     );
   };
 
+  // ── Statement for an office record (P1-10) ─────────────────────────────
+  const statementFile = (sub) =>
+    new File(
+      [generateOfficeStatementBlob({ sub, settings })],
+      statementFileName(sub),
+      {
+        type: "application/pdf",
+      },
+    );
+
+  const downloadStatement = (sub) => {
+    const file = statementFile(sub);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(file);
+    a.download = file.name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
+
+  // Phones: share the PDF straight into WhatsApp. Computers: download it and
+  // open their WhatsApp chat, ready to attach.
+  const sendStatement = async (sub) => {
+    const file = statementFile(sub);
+    const text = `Hi ${String(sub.staffName || "").split(" ")[0]}, here is your statement for ${MONTHS[sub.month]} ${sub.year} from ${settings?.companyName || "us"}. No invoice is needed from you for this month.`;
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], text });
+        return;
+      } catch (e) {
+        if (e.name === "AbortError") return;
+      }
+    }
+    downloadStatement(sub);
+    const number = waNumber(staffById.get(sub.staffId)?.phone);
+    window.open(
+      `https://wa.me/${number}?text=${encodeURIComponent(text + " (PDF attached)")}`,
+      "_blank",
+    );
+    toast.info("Statement downloaded — attach it in the WhatsApp chat.");
+  };
+
   const saveOfficeRecord = async () => {
-    const { person: p, amount, note } = officeForm;
+    const { person: p, amount, note, attachments = [] } = officeForm;
     const value = parseFloat(amount);
     if (!(value >= 0)) {
       toast.error("Enter the amount on their invoice.");
@@ -475,6 +525,19 @@ export default function InvoiceSubmissions() {
       invoiceAmount: Math.round(value * 100) / 100,
       notes: note.trim(),
       status: "office_recorded",
+      // P1-10: what they did, any proof, and who recorded it — for the
+      // statement PDF and the audit trail
+      officeDetails: {
+        lines: (p.lines || []).map(({ routeLabel, role, days, amount }) => ({
+          routeLabel,
+          role,
+          days,
+          amount,
+        })),
+        attachments,
+        recordedBy: user?.email || "",
+        recordedAt: Date.now(),
+      },
       submittedAt: Date.now(),
       approvedAt: null,
       paymentId: null,
@@ -487,12 +550,13 @@ export default function InvoiceSubmissions() {
   };
 
   const undoOfficeRecord = async (sub) => {
-    if (
-      !confirm(
-        `Undo the office record for ${sub.staffName} (${MONTHS[sub.month]} ${sub.year})? They'll show as not submitted again.`,
-      )
-    )
-      return;
+    const yes = await showConfirm({
+      title: "Undo office record?",
+      message: `${sub.staffName} (${MONTHS[sub.month]} ${sub.year}) will show as not submitted again.`,
+      type: "warning",
+      confirmLabel: "Undo",
+    });
+    if (!yes) return;
     const ok = await setSubmissions(submissions.filter((s) => s.id !== sub.id));
     if (ok === false) return;
     if (viewing?.id === sub.id) setViewing(null);
@@ -813,6 +877,53 @@ export default function InvoiceSubmissions() {
                           {viewing.notes}
                         </p>
                       )}
+                      {viewing.officeDetails?.lines?.length > 0 && (
+                        <ul className="text-xs text-gray-600 dark:text-gray-300 space-y-0.5">
+                          {viewing.officeDetails.lines.map((l, i) => (
+                            <li key={i} className="flex justify-between gap-2">
+                              <span>
+                                {l.routeLabel} · {l.role} · {l.days} day
+                                {l.days !== 1 ? "s" : ""}
+                              </span>
+                              <span>{fmt(l.amount)}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {viewing.officeDetails?.attachments?.length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {viewing.officeDetails.attachments.map((d, i) => (
+                            <a
+                              key={i}
+                              href={d.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-xs text-blue-600 dark:text-blue-400 underline"
+                            >
+                              📎 {d.name || `Attachment ${i + 1}`}
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                      {viewing.officeDetails?.recordedBy && (
+                        <p className="muted">
+                          Recorded by {viewing.officeDetails.recordedBy}
+                        </p>
+                      )}
+                      <div className="flex gap-2 flex-wrap">
+                        <button
+                          className="btn-secondary text-xs"
+                          onClick={() => downloadStatement(viewing)}
+                        >
+                          📄 Statement
+                        </button>
+                        <button
+                          className="btn-secondary text-xs"
+                          onClick={() => sendStatement(viewing)}
+                        >
+                          💬 Send by WhatsApp
+                        </button>
+                      </div>
                       <button
                         className="btn-ghost text-xs text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-900/20"
                         onClick={() => undoOfficeRecord(viewing)}
@@ -1272,6 +1383,7 @@ export default function InvoiceSubmissions() {
                                     kind: g.kind,
                                     amount: p.expectedAmount.toFixed(2),
                                     note: "",
+                                    attachments: [],
                                   })
                                 }
                               >
@@ -1313,6 +1425,15 @@ export default function InvoiceSubmissions() {
                           >
                             {STATUS_LABEL[p.status] || p.status}
                           </span>
+                          {p.status === "office_recorded" && p.submission && (
+                            <button
+                              className="btn-ghost text-xs"
+                              title="Statement PDF for their records"
+                              onClick={() => downloadStatement(p.submission)}
+                            >
+                              📄
+                            </button>
+                          )}
                           <button
                             className="btn-ghost text-xs"
                             onClick={() => {
@@ -1377,6 +1498,21 @@ export default function InvoiceSubmissions() {
                 value={officeForm.note}
                 onChange={(e) =>
                   setOfficeForm((f) => ({ ...f, note: e.target.value }))
+                }
+              />
+            </FormField>
+            <FormField
+              label="Photo or PDF (optional)"
+              hint={
+                officeForm.kind === "chase"
+                  ? "e.g. a photo of their paper invoice"
+                  : "e.g. a timesheet or message confirming the days"
+              }
+            >
+              <DocumentUploader
+                documents={officeForm.attachments || []}
+                onChange={(docs) =>
+                  setOfficeForm((f) => ({ ...f, attachments: docs }))
                 }
               />
             </FormField>

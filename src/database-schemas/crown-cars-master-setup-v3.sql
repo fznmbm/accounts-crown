@@ -1542,3 +1542,19 @@ select table_name, column_name from information_schema.columns
  where table_schema = 'public'
    and (table_name = 'vat_returns' or column_name = 'is_capital_asset')
  order by table_name, ordinal_position;
+
+ -- ============================================================
+-- 23. UPDATE 2026-12-05 — Office records for cover / external (P1-10)
+-- office_details: {lines:[{routeLabel, role, days, amount}],
+--   attachments:[{name, url, publicId, uploadedAt}], recordedBy, recordedAt}
+-- Only set on status 'office_recorded'. Add to ALL THREE master files and
+-- run on every live database.
+-- ============================================================
+alter table public.staff_invoice_submissions
+  add column if not exists office_details jsonb;
+
+-- Check: should return one row
+select column_name, data_type from information_schema.columns
+ where table_schema = 'public'
+   and table_name = 'staff_invoice_submissions'
+   and column_name = 'office_details';

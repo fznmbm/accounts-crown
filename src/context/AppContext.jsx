@@ -603,6 +603,7 @@ const submissionFromDb = (s) => ({
   submittedAt: s.submitted_at,
   approvedAt: s.approved_at,
   paymentId: s.payment_id,
+  officeDetails: s.office_details || null,
   createdAt: s.created_at,
 });
 const submissionToDb = (s, uid) => ({
@@ -627,6 +628,7 @@ const submissionToDb = (s, uid) => ({
   submitted_at: s.submittedAt,
   approved_at: s.approvedAt,
   payment_id: s.paymentId,
+  office_details: s.officeDetails || null,
   created_at: s.createdAt,
 });
 
