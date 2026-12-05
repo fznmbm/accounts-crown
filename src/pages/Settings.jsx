@@ -9,6 +9,7 @@ import {
   VAT_SCHEMES,
   STAGGERS,
   vatPeriodFor,
+  recentVatPeriods,
   financialYear,
   fmtDay,
 } from "../lib/accounts";
@@ -627,7 +628,10 @@ export default function Settings() {
                       </select>
                     </FormField>
                     {acc.vatScheme === "flat" ? (
-                      <FormField label="Flat rate (%)">
+                      <FormField
+                        label="Flat rate (%)"
+                        hint="From HMRC's letter. In your first VAT year, use the rate with the 1% discount."
+                      >
                         <input
                           className="input"
                           type="number"
@@ -642,6 +646,41 @@ export default function Settings() {
                       <div />
                     )}
                   </FormGrid>
+                  {acc.vatScheme === "flat" ? (
+                    <FormField
+                      label="Flat rate turnover"
+                      hint="HMRC lets you use either. Ask your accountant which you use."
+                    >
+                      <select
+                        className="input"
+                        value={acc.flatRateTurnover}
+                        onChange={fa("flatRateTurnover")}
+                      >
+                        <option value="invoiced">
+                          Invoices issued in the period
+                        </option>
+                        <option value="received">
+                          Money received in the period
+                        </option>
+                      </select>
+                    </FormField>
+                  ) : (
+                    <label className="flex items-start gap-2.5 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        className="w-4 h-4 rounded mt-0.5"
+                        checked={acc.staffInBox7 !== false}
+                        onChange={fa("staffInBox7")}
+                      />
+                      <span>
+                        Include driver and PA payments in Box 7
+                        <span className="block text-xs text-gray-500 dark:text-gray-400">
+                          They have no VAT, but count as costs on the return.
+                          Turn off only if your accountant leaves them out.
+                        </span>
+                      </span>
+                    </label>
+                  )}
                   <FormGrid cols={2}>
                     <FormField label="VAT returns">
                       <select
@@ -651,8 +690,26 @@ export default function Settings() {
                       >
                         <option value="quarter">Quarterly</option>
                         <option value="month">Monthly</option>
+                        <option value="year">
+                          Once a year (annual accounting)
+                        </option>
                       </select>
                     </FormField>
+                    {acc.vatPeriodLength === "year" && (
+                      <FormField label="VAT year ends (last day of)">
+                        <select
+                          className="input"
+                          value={acc.vatYearEndMonth}
+                          onChange={fa("vatYearEndMonth", true)}
+                        >
+                          {MONTHS.map((m, i) => (
+                            <option key={m} value={i}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                      </FormField>
+                    )}
                     {acc.vatPeriodLength === "quarter" && (
                       <FormField label="Quarters end in">
                         <select
@@ -673,6 +730,23 @@ export default function Settings() {
                     Current VAT period: <b>{curVat.label}</b> · return and
                     payment due <b>{fmtDay(curVat.dueDate)}</b>
                   </p>
+                  <FormField
+                    label="First VAT return done in the app"
+                    hint="Returns before this were filed outside the app and are shown as that, not as overdue."
+                  >
+                    <select
+                      className="input"
+                      value={acc.vatStartKey || ""}
+                      onChange={fa("vatStartKey")}
+                    >
+                      <option value="">All returns</option>
+                      {recentVatPeriods(acc, 12).map((p) => (
+                        <option key={p.key} value={p.key}>
+                          {p.label}
+                        </option>
+                      ))}
+                    </select>
+                  </FormField>
                 </>
               )}
 

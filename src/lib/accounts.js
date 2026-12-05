@@ -14,7 +14,11 @@ export const ACCOUNTS_DEFAULTS = {
   // flat: a fixed % of gross takings
   vatScheme: "standard",
   flatRatePercent: "",
-  vatPeriodLength: "quarter", // quarter | month
+  flatRateTurnover: "invoiced", // flat rate: % of invoiced | received
+  staffInBox7: true, // driver/PA payments go in Box 7 (no VAT)
+  vatStartKey: "", // first return done in the app, "YYYY-MM"; "" = all
+  vatPeriodLength: "quarter", // quarter | month | year (annual accounting)
+  vatYearEndMonth: 2, // annual accounting: 0-11 month the VAT year ends
   // Which months quarters end in (HMRC "stagger"):
   // 1 = Mar/Jun/Sep/Dec · 2 = Apr/Jul/Oct/Jan · 3 = May/Aug/Nov/Feb
   vatStagger: 1,
@@ -114,7 +118,13 @@ const fmtDay = (d) =>
 export const vatEndMonths = (acc) =>
   acc.vatPeriodLength === "month"
     ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
-    : [0, 1, 2, 3].map((i) => (Number(acc.vatStagger) + 1 + i * 3) % 12);
+    : acc.vatPeriodLength === "year"
+      ? [Number(acc.vatYearEndMonth ?? 2)]
+      : [0, 1, 2, 3].map((i) => (Number(acc.vatStagger) + 1 + i * 3) % 12);
+
+// Months in one VAT period
+const periodMonths = (acc) =>
+  acc.vatPeriodLength === "month" ? 1 : acc.vatPeriodLength === "year" ? 12 : 3;
 
 /**
  * The VAT period containing a month.
@@ -134,7 +144,7 @@ export function vatPeriodFor(month, year, acc) {
       y += 1;
     }
   }
-  const len = acc.vatPeriodLength === "month" ? 1 : 3;
+  const len = periodMonths(acc);
   const end = lastDay(y, m);
   const start = new Date(y, m - len + 1, 1);
   const months = [];
@@ -142,8 +152,9 @@ export function vatPeriodFor(month, year, acc) {
     const d = new Date(y, m - i, 1);
     months.push({ month: d.getMonth(), year: d.getFullYear() });
   }
-  // Return and payment due 1 month and 7 days after the period ends
-  const dueDate = new Date(y, m + 2, 7);
+  // Return and payment due 1 month and 7 days after the period ends;
+  // annual accounting: 2 months after the VAT year ends
+  const dueDate = len === 12 ? lastDay(y, m + 2) : new Date(y, m + 2, 7);
   const sy = start.getFullYear();
   const label =
     len === 1
