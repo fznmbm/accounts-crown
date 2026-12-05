@@ -1480,3 +1480,65 @@ update public.licences
 
 -- Check: each of the three should show {"accounts": true}
 select client_name, plan, status, features from public.licences order by client_name;
+
+-- ============================================================
+-- 22. UPDATE 2026-12-05 — VAT returns (Phase 2, P2-02 to P2-05)
+-- One row per VAT period, made when it is first needed (an adjustment,
+-- pack sent, filed or paid). period_key = "YYYY-MM" of the period's last
+-- month, e.g. '2026-11' for Sep–Nov 2026.
+--   adjustments      [{id, box, amount, note, date}] extra lines on the return
+--   interim_payments [{id, date, amount, paidAt}] annual accounting scheme
+--   frozen           the app's figures and lines when marked as filed, so
+--                    later changes carry into the next return as corrections
+--   filed_figures    {1..9} the boxes the accountant actually submitted
+-- Also: expenses.is_capital_asset (flat rate scheme: VAT on a single asset
+-- of £2,000 or more can still be claimed).
+-- Add to ALL THREE master files and run on every live database.
+-- ============================================================
+
+create table if not exists public.vat_returns (
+  id               text primary key default gen_random_uuid()::text,
+  user_id          uuid not null,
+  period_key       text not null,
+  period_start     date,
+  period_end       date,
+  status           text not null default 'open'
+                   check (status in ('open','pack_sent','filed','paid')),
+  adjustments      jsonb not null default '[]',
+  interim_payments jsonb not null default '[]',
+  notes            text not null default '',
+  pack_sent_at     timestamptz,
+  frozen           jsonb,
+  filed_figures    jsonb,
+  filed_at         date,
+  filed_by         uuid,
+  hmrc_reference   text,
+  paid_at          date,
+  paid_amount      numeric(12,2),
+  created_at       bigint not null default (extract(epoch from now()) * 1000)::bigint,
+  updated_at       timestamptz not null default now(),
+  created_by       uuid default auth.uid(),
+  updated_by       uuid,
+  constraint vat_returns_one_per_period unique (user_id, period_key)
+);
+
+alter table public.vat_returns enable row level security;
+drop policy if exists data_access on public.vat_returns;
+create policy data_access on public.vat_returns
+  for all to authenticated
+  using ((user_id = auth.uid()) or is_workspace_member(user_id))
+  with check ((user_id = auth.uid()) or is_workspace_member(user_id));
+
+drop trigger if exists trg_stamp_row on public.vat_returns;
+create trigger trg_stamp_row
+  before insert or update on public.vat_returns
+  for each row execute function public.stamp_row();
+
+alter table public.expenses
+  add column if not exists is_capital_asset boolean not null default false;
+
+-- Check: should list the new table's columns and the new expenses column
+select table_name, column_name from information_schema.columns
+ where table_schema = 'public'
+   and (table_name = 'vat_returns' or column_name = 'is_capital_asset')
+ order by table_name, ordinal_position;

@@ -902,6 +902,7 @@ const expenseFromDb = (e) => ({
   gross: Number(e.gross) || 0,
   vatRate: e.vat_rate != null ? Number(e.vat_rate) : null,
   hasVatReceipt: !!e.has_vat_receipt,
+  isCapitalAsset: !!e.is_capital_asset,
   paidFrom: e.paid_from || "company_bank",
   receiptPath: e.receipt_path || null,
   receiptName: e.receipt_name || null,
@@ -921,11 +922,55 @@ const expenseToDb = (e, uid) => ({
   gross: Number(e.gross) || 0,
   vat_rate: e.vatRate === "" || e.vatRate == null ? null : Number(e.vatRate),
   has_vat_receipt: !!e.hasVatReceipt,
+  is_capital_asset: !!e.isCapitalAsset,
   paid_from: e.paidFrom || "company_bank",
   receipt_path: e.receiptPath || null,
   receipt_name: e.receiptName || null,
   notes: e.notes || "",
   created_at: e.createdAt || Date.now(),
+});
+
+// A VAT return (Phase 2, P2-02 to P2-05): one row per VAT period, made when
+// first needed. periodKey = "YYYY-MM" of the period's last month.
+const vatReturnFromDb = (v) => ({
+  id: v.id,
+  periodKey: v.period_key,
+  periodStart: v.period_start || "",
+  periodEnd: v.period_end || "",
+  status: v.status || "open",
+  adjustments: Array.isArray(v.adjustments) ? v.adjustments : [],
+  interimPayments: Array.isArray(v.interim_payments) ? v.interim_payments : [],
+  notes: v.notes || "",
+  packSentAt: v.pack_sent_at || null,
+  frozen: v.frozen || null,
+  filedFigures: v.filed_figures || null,
+  filedAt: v.filed_at || "",
+  filedBy: v.filed_by || null,
+  hmrcReference: v.hmrc_reference || "",
+  paidAt: v.paid_at || "",
+  paidAmount: v.paid_amount != null ? Number(v.paid_amount) : null,
+  createdAt: v.created_at,
+});
+const vatReturnToDb = (v, uid) => ({
+  id: v.id,
+  user_id: uid,
+  period_key: v.periodKey,
+  period_start: v.periodStart || null,
+  period_end: v.periodEnd || null,
+  status: v.status || "open",
+  adjustments: v.adjustments || [],
+  interim_payments: v.interimPayments || [],
+  notes: v.notes || "",
+  pack_sent_at: v.packSentAt || null,
+  frozen: v.frozen || null,
+  filed_figures: v.filedFigures || null,
+  filed_at: v.filedAt || null,
+  filed_by: v.filedBy || null,
+  hmrc_reference: v.hmrcReference || null,
+  paid_at: v.paidAt || null,
+  paid_amount:
+    v.paidAmount === "" || v.paidAmount == null ? null : Number(v.paidAmount),
+  created_at: v.createdAt || Date.now(),
 });
 
 // ── Data helpers — all through the Supabase client, which refreshes the ──────
@@ -1093,6 +1138,7 @@ export function AppProvider({ children }) {
   const [notes, setRawNotes] = useState([]);
   const [monthCloses, setRawMonthCloses] = useState([]);
   const [expenses, setRawExpenses] = useState([]);
+  const [vatReturns, setRawVatReturns] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // ── Save indicator state (shown in the header by Layout) ──────────────────
@@ -1196,7 +1242,7 @@ export function AppProvider({ children }) {
         setRawHolidays((hol.data || []).map(holidayFromDb));
         if (hol.error) console.error("school_holidays:", hol.error);
 
-        const [lic, trn, tok, sub, app, br, chg, hld, nts, mcl, exp] =
+        const [lic, trn, tok, sub, app, br, chg, hld, nts, mcl, exp, vrt] =
           await Promise.all([
             fetchAll("staff_licences", "user_id", uid),
             fetchAll("staff_training", "user_id", uid),
@@ -1209,6 +1255,7 @@ export function AppProvider({ children }) {
             fetchAll("notes", "user_id", uid),
             fetchAll("month_closes", "user_id", uid),
             fetchAll("expenses", "user_id", uid),
+            fetchAll("vat_returns", "user_id", uid),
           ]);
         setRawStaffLicences(
           (lic.data || [])
@@ -1254,6 +1301,14 @@ export function AppProvider({ children }) {
             .sort((a, b) => (b.date || "").localeCompare(a.date || "")),
         );
         if (exp.error) console.error("expenses:", exp.error);
+        setRawVatReturns(
+          (vrt.data || [])
+            .map(vatReturnFromDb)
+            .sort((a, b) =>
+              (b.periodKey || "").localeCompare(a.periodKey || ""),
+            ),
+        );
+        if (vrt.error) console.error("vat_returns:", vrt.error);
 
         if (r.error) console.error("routes:", r.error);
         if (inv.error) console.error("invoices:", inv.error);
@@ -1286,6 +1341,7 @@ export function AppProvider({ children }) {
           notes: nts,
           "month closes": mcl,
           expenses: exp,
+          "VAT returns": vrt,
         })
           .filter(([, res]) => res.error)
           .map(([name]) => name);
@@ -1398,6 +1454,7 @@ export function AppProvider({ children }) {
     notes,
     monthCloses,
     expenses,
+    vatReturns,
   };
 
   // ── Closed months (Month Close) ─────────────────────────────────────────
@@ -1717,6 +1774,17 @@ export function AppProvider({ children }) {
       sort: (a, b) => (b.date || "").localeCompare(a.date || ""),
     },
   );
+  const setVatReturns = makeSetter(
+    "vatReturns",
+    "vat_returns",
+    vatReturnToDb,
+    vatReturnFromDb,
+    setRawVatReturns,
+    {
+      entity: "vat",
+      sort: (a, b) => (b.periodKey || "").localeCompare(a.periodKey || ""),
+    },
+  );
 
   const saveStaff = makeSetter(
     "staff",
@@ -1883,6 +1951,8 @@ export function AppProvider({ children }) {
         setMonthCloses,
         expenses,
         setExpenses,
+        vatReturns,
+        setVatReturns,
       }}
     >
       {children}
