@@ -15,6 +15,8 @@ import {
   vatHistory,
   vatSettings,
 } from "../lib/vat";
+import { buildVatPack, attachPaths } from "../lib/vatPack";
+import { CONFIG } from "../config";
 
 // VAT (Phase 2, P2-02 to P2-05). Built so you can see what is happening with
 // your VAT in plain English: what you collected, what you claim back, what
@@ -195,9 +197,43 @@ export default function Vat() {
   const [adjForm, setAdjForm] = useState(null);
   const [fileForm, setFileForm] = useState(null);
   const [payForm, setPayForm] = useState(null);
+  const [packing, setPacking] = useState(null); // { done, total } while building
 
   const showLines = (title, explain, groups) =>
     setDetail({ title, explain, groups: groups.filter((g) => g.lines.length) });
+
+  // ── The pack for the accountant (ZIP: summary PDF, CSVs, receipts) ──────
+  const downloadPack = async () => {
+    setPacking({ done: 0, total: 0 });
+    try {
+      const { blob, fileName, missing, failed } = await buildVatPack(
+        attachPaths(v, expenses),
+        {
+          company: settings?.companyName || CONFIG.companyName,
+          onProgress: (done, total) => setPacking({ done, total }),
+        },
+      );
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = fileName;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      if (failed.length)
+        toast.warning(
+          `Pack downloaded, but ${failed.length} receipt${failed.length === 1 ? "" : "s"} couldn't be downloaded — listed in missing-receipts.txt.`,
+          { duration: 10000 },
+        );
+      else if (missing.length)
+        toast.success(
+          `Pack downloaded. ${missing.length} expense${missing.length === 1 ? " has" : "s have"} no receipt — listed inside.`,
+        );
+      else toast.success("Pack downloaded with every receipt.");
+    } catch (e) {
+      toast.error(e.message || "Couldn't build the pack. Please try again.");
+    } finally {
+      setPacking(null);
+    }
+  };
 
   const markPackSent = async () => {
     const ok = await saveRow(
@@ -840,7 +876,18 @@ export default function Vat() {
               </div>
 
               {/* Filing */}
-              <div className="flex flex-wrap gap-2 pt-2 border-t border-gray-100 dark:border-gray-700">
+              <div className="flex flex-wrap gap-2 pt-2 b              <div className="flex flex-wrap gap-2 pt-2 border-t border-gray-100 dark:border-gray-700">
+                <button
+                  className="btn-secondary"
+                  onClick={downloadPack}
+                  disabled={!!packing}
+                >
+                  {packing
+                    ? packing.total
+                      ? `Preparing… ${packing.done}/${packing.total} receipts`
+                      : "Preparing…"
+                    : "Download pack (ZIP)"}
+                </button>order-t border-gray-100 dark:border-gray-700">
                 {!locked &&
                   v.status.key !== "open" &&
                   row?.status !== "pack_sent" && (

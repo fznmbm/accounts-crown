@@ -175,6 +175,20 @@ export async function openReceipt(path) {
   }
 }
 
+// Downloads a receipt as a Blob (for the VAT pack ZIP). Uses the same
+// short-lived view link; the bucket's CORS rule allows s3_get.
+export async function fetchReceipt(path) {
+  const { url } = await callFn("view", { path });
+  let res;
+  try {
+    res = await fetch(url);
+  } catch {
+    throw new ReceiptError("cors");
+  }
+  if (!res.ok) throw new ReceiptError("error", "Couldn't download a receipt.");
+  return res.blob();
+}
+
 // Deletes a receipt from storage. A missing file counts as deleted.
 export async function deleteReceipt(path) {
   if (!path) return;
