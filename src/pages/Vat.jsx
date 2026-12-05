@@ -876,7 +876,7 @@ export default function Vat() {
               </div>
 
               {/* Filing */}
-              <div className="flex flex-wrap gap-2 pt-2 b              <div className="flex flex-wrap gap-2 pt-2 border-t border-gray-100 dark:border-gray-700">
+              <div className="flex flex-wrap gap-2 pt-2 border-t border-gray-100 dark:border-gray-700">
                 <button
                   className="btn-secondary"
                   onClick={downloadPack}
@@ -887,7 +887,7 @@ export default function Vat() {
                       ? `Preparing… ${packing.done}/${packing.total} receipts`
                       : "Preparing…"
                     : "Download pack (ZIP)"}
-                </button>order-t border-gray-100 dark:border-gray-700">
+                </button>
                 {!locked &&
                   v.status.key !== "open" &&
                   row?.status !== "pack_sent" && (
