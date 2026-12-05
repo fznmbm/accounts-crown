@@ -31,6 +31,24 @@ import { makeLink } from "../lib/notes";
 
 const STATUS_OPTS = ["unpaid", "partial", "paid"];
 
+// "INV-1407", "1407" → 1407 (same rule as Remittances)
+const invNum = (n) => {
+  const m = String(n ?? "").match(/(\d+)(?:\D*$)/);
+  return m ? parseInt(m[1], 10) : NaN;
+};
+// Money received for an invoice through remittances (each has a date)
+const remittedFor = (remittances, number) =>
+  Math.round(
+    (remittances || []).reduce(
+      (s, r) =>
+        s +
+        (r.items || [])
+          .filter((it) => invNum(it.invoiceNumber) === invNum(number))
+          .reduce((t, it) => t + (Number(it.amount) || 0), 0),
+      0,
+    ) * 100,
+  ) / 100;
+
 const EMPTY = {
   invoiceNumber: "",
   routeNumber: "",
@@ -46,12 +64,15 @@ const EMPTY = {
   total: "",
   status: "unpaid",
   paidAmount: "",
+  receivedDate: "", // date for money entered by hand (cash-basis VAT)
 };
 
 export default function Invoices() {
   const {
     invoices,
     setInvoices,
+    remittances,
+    setRemittances,
     routes,
     settings,
     attendance,
@@ -265,6 +286,7 @@ export default function Invoices() {
       daysWorked: inv.daysWorked || "",
       unitPrice: inv.unitPrice || "",
       paidAmount: inv.paidAmount || "",
+      receivedDate: "",
     });
     setEditing(inv);
     setShowModal(true);
@@ -399,14 +421,25 @@ export default function Invoices() {
       (!form.paidAmount || Number(form.paidAmount) <= 0)
     )
       errs.paidAmount = "Enter amount received";
+    // Money received by hand needs the date it arrived, so cash-basis VAT
+    // can count it (B-16). Saved as a one-line remittance.
+    const undated = undatedFor(form);
+    const prevPaid = Number(editing?.paidAmount) || 0;
+    if (
+      undated > 0.005 &&
+      paidFor(form) > prevPaid + 0.005 &&
+      !form.receivedDate
+    )
+      errs.receivedDate = "When was it received?";
     if (Object.keys(errs).length) {
       setFormErrors(errs);
       return;
     }
     setFormErrors({});
+    const { receivedDate, ...formFields } = form;
     const record = {
       id: editing?.id || uid(),
-      ...form,
+      ...formFields,
       month: parseInt(form.month),
       year: parseInt(form.year),
       daysWorked: parseFloat(form.daysWorked) || 0,
@@ -439,8 +472,38 @@ export default function Invoices() {
           : null,
       },
     );
+    if (undated > 0.005 && receivedDate) {
+      const rem = {
+        id: uid(),
+        paymentNumber: `By hand ${record.invoiceNumber}`,
+        total: undated,
+        paymentDate: receivedDate,
+        items: [{ invoiceNumber: record.invoiceNumber, amount: undated }],
+        fileName: "Entered by hand on Invoices",
+        createdAt: Date.now(),
+      };
+      setRemittances([...remittances, rem], {
+        action: "create",
+        id: rem.id,
+        label: `Money received by hand: #${record.invoiceNumber} ${fmt(undated)}`,
+      });
+    }
     close();
   };
+
+  // Amount marked as received on the form, and how much of it has no date
+  const paidFor = (fm) =>
+    fm.type === "credit_note"
+      ? 0
+      : fm.status === "paid"
+        ? parseFloat(fm.total) || 0
+        : fm.status === "partial"
+          ? parseFloat(fm.paidAmount) || 0
+          : 0;
+  const undatedFor = (fm) =>
+    Math.round(
+      (paidFor(fm) - remittedFor(remittances, fm.invoiceNumber)) * 100,
+    ) / 100;
 
   const del = async (id) => {
     const inv = invoices.find((x) => x.id === id);
@@ -2071,6 +2134,24 @@ export default function Invoices() {
                 </FormField>
               )}
             </FormGrid>
+            {undatedFor(form) > 0.005 && (
+              <FormField
+                label={`Date received (${fmt(undatedFor(form))})`}
+                hint="When this money reached the bank. Needed for VAT on the cash scheme; saved as a remittance."
+              >
+                <input
+                  className={`input ${formErrors.receivedDate ? "border-red-400 dark:border-red-600" : ""}`}
+                  type="date"
+                  value={form.receivedDate || ""}
+                  onChange={f("receivedDate")}
+                />
+                {formErrors.receivedDate && (
+                  <p className="text-xs text-red-500 mt-0.5">
+                    {formErrors.receivedDate}
+                  </p>
+                )}
+              </FormField>
+            )}
           </div>
           <ModalFooter>
             <button className="btn-secondary" onClick={close}>

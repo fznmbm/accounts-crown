@@ -17,6 +17,38 @@ const normalizeInvoiceNum = (n) => {
   return m ? parseInt(m[1], 10) : NaN;
 };
 
+// Adds (sign 1) or takes off (sign -1) a remittance's lines from the invoices
+// they pay. Every remittance adds to what's been received, so two part
+// payments of £6,000 show £12,000 received (B-16).
+const applyRemittance = (invoices, rem, sign) =>
+  invoices.map((inv) => {
+    const lines = (rem.items || []).filter(
+      (it) =>
+        normalizeInvoiceNum(it.invoiceNumber) ===
+        normalizeInvoiceNum(inv.invoiceNumber),
+    );
+    if (!lines.length) return inv;
+    const amount = lines.reduce((s, it) => s + (Number(it.amount) || 0), 0);
+    const paid =
+      Math.round(((Number(inv.paidAmount) || 0) + sign * amount) * 100) / 100;
+    return {
+      ...inv,
+      paidAmount: Math.max(0, paid),
+      status:
+        paid <= 0.005
+          ? "unpaid"
+          : paid >= Number(inv.total) - 0.02
+            ? "paid"
+            : "partial",
+      remittanceId:
+        sign > 0
+          ? rem.id
+          : inv.remittanceId === rem.id
+            ? null
+            : inv.remittanceId,
+    };
+  });
+
 export default function Remittances() {
   const {
     remittances,
@@ -77,22 +109,15 @@ export default function Remittances() {
       fileName: preview.fileName,
       createdAt: Date.now(),
     };
-    const updatedInvoices = invoices.map((inv) => {
-      const match = preview.items.find(
-        (it) =>
-          normalizeInvoiceNum(it.invoiceNumber) ===
-          normalizeInvoiceNum(inv.invoiceNumber),
-      );
-      if (!match) return inv;
-      return {
-        ...inv,
-        paidAmount: match.amount,
-        status: Math.abs(match.amount - inv.total) < 0.02 ? "paid" : "partial",
-        remittanceId: rem.id,
-      };
-    });
-    setRemittances([...remittances, rem]);
-    setInvoices(updatedInvoices);
+    // Importing the same payment again replaces it (never counted twice)
+    const kept = duplicate
+      ? remittances.filter((r) => r.id !== duplicate.id)
+      : remittances;
+    const base = duplicate
+      ? applyRemittance(invoices, duplicate, -1)
+      : invoices;
+    setRemittances([...kept, rem]);
+    setInvoices(applyRemittance(base, rem, 1));
     setPreview(null);
     toast.success(
       `Remittance #${rem.paymentNumber} saved — ${rem.items.length} invoices reconciled.`,
@@ -102,10 +127,12 @@ export default function Remittances() {
   const del = async (id) => {
     const rem = remittances.find((r) => r.id === id);
     if (!rem) return;
-    const affectedInvoices = invoices.filter((inv) => inv.remittanceId === id);
+    const affectedInvoices = applyRemittance(invoices, rem, -1).filter(
+      (inv, i) => inv !== invoices[i],
+    );
     const message =
       affectedInvoices.length > 0
-        ? `${affectedInvoices.length} invoice${affectedInvoices.length !== 1 ? "s" : ""} are marked as paid by this remittance and will be reset to unpaid.`
+        ? `What it paid will be taken off ${affectedInvoices.length} invoice${affectedInvoices.length !== 1 ? "s" : ""}.`
         : "This remittance will be permanently removed.";
     const confirmed = await showConfirm({
       title: `Delete remittance #${rem.paymentNumber}?`,
@@ -115,15 +142,8 @@ export default function Remittances() {
     });
     if (!confirmed) return;
     setRemittances(remittances.filter((r) => r.id !== id));
-    if (affectedInvoices.length > 0) {
-      setInvoices(
-        invoices.map((inv) =>
-          inv.remittanceId === id
-            ? { ...inv, status: "unpaid", paidAmount: 0, remittanceId: null }
-            : inv,
-        ),
-      );
-    }
+    if (affectedInvoices.length > 0)
+      setInvoices(applyRemittance(invoices, rem, -1));
     toast.success(`Remittance #${rem.paymentNumber} deleted.`);
   };
 
