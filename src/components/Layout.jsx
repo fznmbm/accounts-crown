@@ -31,6 +31,7 @@ const NAV = [
   { to: "/reports", label: "Reports" },
   { heading: "Accounts", addon: "accounts" },
   { to: "/expenses", label: "Expenses", addon: "accounts" },
+  { to: "/vat", label: "VAT", addon: "accounts" },
   { heading: "System" },
   { to: "/audit", label: "Audit Log" },
 ];

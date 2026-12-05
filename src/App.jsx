@@ -30,6 +30,7 @@ import InvoiceSubmissions from "./pages/InvoiceSubmissions";
 import Notes from "./pages/Notes";
 import MonthClose from "./pages/MonthClose";
 import Expenses from "./pages/Expenses";
+import Vat from "./pages/Vat";
 import AddonGate from "./components/AddonGate";
 import Signup from "./pages/Signup";
 import ForgotPassword from "./pages/ForgotPassword";
@@ -64,6 +65,14 @@ function ProtectedRoutes() {
                 element={
                   <AddonGate feature="accounts">
                     <Expenses />
+                  </AddonGate>
+                }
+              />
+              <Route
+                path="vat"
+                element={
+                  <AddonGate feature="accounts">
+                    <Vat />
                   </AddonGate>
                 }
               />
