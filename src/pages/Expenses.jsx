@@ -25,6 +25,7 @@ import {
   deleteReceipt,
   RECEIPT_ACCEPT,
 } from "../lib/receipts";
+import { NOT_ON_VAT_DEFAULT, CAPITAL_ASSET_MIN } from "../lib/vat";
 
 // Business expenses (Phase 2, P2-06 / P2-08). You type the gross (what you
 // paid) and pick the VAT rate; net and VAT are worked out. Only expenses with
@@ -47,6 +48,7 @@ const EMPTY = {
   vatChoice: "20",
   vatCustom: "",
   hasVatReceipt: true,
+  isCapitalAsset: false,
   paidFrom: "company_bank",
   notes: "",
   receiptPath: null,
@@ -77,6 +79,8 @@ export default function Expenses() {
   const showConfirm = useConfirm();
 
   const categories = expenseCategories(settings);
+  // Flat rate VAT: only single assets of £2,000+ get their VAT back
+  const isFlat = accountsSettings(settings).vatScheme === "flat";
   const visibleCats = categories.filter((c) => !c.hidden).map((c) => c.name);
 
   // ── Filters ────────────────────────────────────────────────────────────
@@ -263,6 +267,7 @@ export default function Expenses() {
       vat: split.vat,
       vatRate: form.vatChoice === "custom" ? null : Number(form.vatChoice),
       hasVatReceipt: split.vat > 0 && !!form.hasVatReceipt,
+      isCapitalAsset: !!form.isCapitalAsset,
       paidFrom: form.paidFrom,
       receiptPath: form.receiptPath || null,
       receiptName: form.receiptPath ? form.receiptName || "Receipt" : null,
@@ -322,7 +327,13 @@ export default function Expenses() {
   const [catForm, setCatForm] = useState(null); // [{ name, was, hidden }]
   const [newCat, setNewCat] = useState("");
   const openCats = () => {
-    setCatForm(categories.map((c) => ({ ...c, was: c.name })));
+    setCatForm(
+      categories.map((c) => ({
+        ...c,
+        was: c.name,
+        notOnVat: c.notOnVat ?? NOT_ON_VAT_DEFAULT.includes(c.name),
+      })),
+    );
     setNewCat("");
   };
   const saveCats = async () => {
@@ -340,10 +351,14 @@ export default function Expenses() {
       ...settings,
       accounts: {
         ...accountsSettings(settings),
-        expenseCategories: cleaned.map(({ name, hidden }) => ({
-          name,
-          hidden: !!hidden,
-        })),
+        expenseCategories: cleaned.map(
+          ({ name, hidden, notOnVat, flatRateGoods }) => ({
+            name,
+            hidden: !!hidden,
+            notOnVat: !!notOnVat,
+            ...(flatRateGoods != null && { flatRateGoods }),
+          }),
+        ),
       },
     });
     if (renames.length) {
@@ -817,6 +832,26 @@ export default function Expenses() {
                 number) — needed to reclaim the VAT
               </label>
             )}
+            {isFlat &&
+              split.vat > 0 &&
+              Number(form.gross) >= CAPITAL_ASSET_MIN && (
+                <label className="flex items-start gap-2.5 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="w-4 h-4 rounded mt-0.5"
+                    checked={!!form.isCapitalAsset}
+                    onChange={(e) => set("isCapitalAsset", e.target.checked)}
+                  />
+                  <span>
+                    This is one item costing £2,000 or more that the business
+                    keeps (e.g. a vehicle, a wheelchair lift, a laptop)
+                    <span className="block text-xs text-gray-500 dark:text-gray-400">
+                      On the flat rate scheme, VAT is only claimed back on
+                      these.
+                    </span>
+                  </span>
+                </label>
+              )}
 
             <FormGrid cols={2}>
               <FormField label="Paid from">
@@ -949,7 +984,9 @@ export default function Expenses() {
         >
           <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
             Rename (existing expenses move to the new name), add, or hide ones
-            you don&apos;t use.
+            you don&apos;t use. Tick <b>No VAT</b> for costs that never have VAT
+            (vehicle tax, MOT, council licences) — they stay off the VAT return
+            completely.
           </p>
           <ul className="space-y-2">
             {catForm.map((c, i) => (
@@ -965,6 +1002,24 @@ export default function Expenses() {
                     )
                   }
                 />
+                <label
+                  className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300 whitespace-nowrap cursor-pointer"
+                  title="Never has VAT — left off the VAT return"
+                >
+                  <input
+                    type="checkbox"
+                    className="w-4 h-4 rounded"
+                    checked={!!c.notOnVat}
+                    onChange={(e) =>
+                      setCatForm((list) =>
+                        list.map((x, j) =>
+                          j === i ? { ...x, notOnVat: e.target.checked } : x,
+                        ),
+                      )
+                    }
+                  />
+                  No VAT
+                </label>
                 <button
                   type="button"
                   className="btn-ghost text-xs whitespace-nowrap"
