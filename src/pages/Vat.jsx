@@ -198,6 +198,7 @@ export default function Vat() {
   const [fileForm, setFileForm] = useState(null);
   const [payForm, setPayForm] = useState(null);
   const [packing, setPacking] = useState(null); // { done, total } while building
+  const [interimForm, setInterimForm] = useState(null); // annual accounting
 
   const showLines = (title, explain, groups) =>
     setDetail({ title, explain, groups: groups.filter((g) => g.lines.length) });
@@ -350,6 +351,54 @@ export default function Vat() {
     if (ok) setAdjForm(null);
   };
 
+  // ── Annual accounting: payments on account (from HMRC's letter) ────────
+  const saveInterim = async () => {
+    const f = interimForm;
+    const amount = Number(f.amount);
+    if (!f.date || !(amount > 0))
+      return toast.error("Enter the due date and amount.");
+    const rec = {
+      id: f.id || uid(),
+      date: f.date,
+      amount,
+      paidAt: f.paidAt || "",
+    };
+    const list = row?.interimPayments || [];
+    const next = f.id
+      ? list.map((p) => (p.id === f.id ? rec : p))
+      : [...list, rec];
+    next.sort((a, b) => a.date.localeCompare(b.date));
+    const ok = await saveRow(
+      { interimPayments: next },
+      {
+        action: "update",
+        label: `payment on account ${fmt(amount)} due ${fmtDay(rec.date)}${rec.paidAt ? `, paid ${fmtDay(rec.paidAt)}` : ""}`,
+      },
+    );
+    if (ok) setInterimForm(null);
+  };
+
+  const removeInterim = async (p) => {
+    const yes = await showConfirm({
+      title: "Remove this payment on account?",
+      message: `${fmt(p.amount)} due ${fmtDay(p.date)}`,
+      type: "danger",
+      confirmLabel: "Remove",
+    });
+    if (!yes) return;
+    await saveRow(
+      {
+        interimPayments: (row?.interimPayments || []).filter(
+          (x) => x.id !== p.id,
+        ),
+      },
+      {
+        action: "update",
+        label: `payment on account removed — ${fmt(p.amount)}`,
+      },
+    );
+  };
+
   const removeAdj = async (a) => {
     const yes = await showConfirm({
       title: "Remove this adjustment?",
@@ -480,6 +529,97 @@ export default function Vat() {
           )}
           <p className="muted mt-3">{SCHEME_EXPLAIN[v.scheme]}</p>
         </div>
+
+        {/* ── Annual accounting: payments on account ── */}
+        {period.months.length === 12 && !outside && (
+          <div className="card p-4 sm:p-5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="section-title">Payments on account</h3>
+              <button
+                className="btn-secondary text-sm"
+                onClick={() =>
+                  setInterimForm({ date: "", amount: "", paidAt: "" })
+                }
+              >
+                + Add
+              </button>
+            </div>
+            <p className="muted">
+              On annual accounting you pay HMRC in instalments during the year
+              (amounts from HMRC&apos;s letter), then the balance with the
+              return.
+            </p>
+            {(row?.interimPayments || []).length === 0 ? (
+              <p className="text-sm text-gray-500 dark:text-gray-400">
+                None added yet.
+              </p>
+            ) : (
+              <ul className="divide-y divide-gray-100 dark:divide-gray-700">
+                {row.interimPayments.map((p) => (
+                  <li
+                    key={p.id}
+                    className="flex items-center justify-between gap-3 py-2"
+                  >
+                    <button
+                      type="button"
+                      className="min-w-0 text-left"
+                      onClick={() =>
+                        setInterimForm({ ...p, amount: String(p.amount) })
+                      }
+                    >
+                      <p className="text-sm text-gray-900 dark:text-gray-100">
+                        Due {fmtDay(p.date)}
+                      </p>
+                      <p
+                        className={
+                          p.paidAt
+                            ? "text-xs text-green-700 dark:text-green-400"
+                            : "text-xs text-amber-700 dark:text-amber-300"
+                        }
+                      >
+                        {p.paidAt
+                          ? `Paid ${fmtDay(p.paidAt)}`
+                          : "Not paid yet — tap to mark paid"}
+                      </p>
+                    </button>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-medium">
+                        {fmt(p.amount)}
+                      </span>
+                      <button
+                        className="btn-icon"
+                        aria-label="Remove payment on account"
+                        onClick={() => removeInterim(p)}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {v.interim && (
+              <div className="pt-2 border-t border-gray-100 dark:border-gray-700 space-y-1 text-sm">
+                <div className="flex justify-between">
+                  <span>VAT for the year</span>
+                  <span>{fmt(owed)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Paid on account so far</span>
+                  <span>− {fmt(v.interim.paid)}</span>
+                </div>
+                <div className="flex justify-between font-semibold">
+                  <span>
+                    {owed - v.interim.paid >= 0
+                      ? "Balance to pay with the return"
+                      : "HMRC owes you back"}
+                  </span>
+                  <span>{fmt(Math.abs(owed - v.interim.paid))}</span>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* ── Where it comes from ── */}
         <div className="card p-4 sm:p-5 space-y-1">
@@ -915,7 +1055,10 @@ export default function Vat() {
                     onClick={() =>
                       setPayForm({
                         paidAt: today(),
-                        amount: String(Math.max(0, owed)),
+                        // annual accounting: the balance after payments on account
+                        amount: String(
+                          Math.max(0, owed - (v.interim?.paid || 0)),
+                        ),
                       })
                     }
                   >
@@ -989,6 +1132,64 @@ export default function Vat() {
               </div>
             ))
           )}
+        </Modal>
+      )}
+
+      {/* ── Payment on account (annual accounting) ── */}
+      {interimForm && (
+        <Modal
+          title={
+            interimForm.id ? "Payment on account" : "Add a payment on account"
+          }
+          onClose={() => setInterimForm(null)}
+        >
+          <div className="space-y-4">
+            <FormGrid cols={2}>
+              <FormField label="Due date">
+                <input
+                  className="input"
+                  type="date"
+                  value={interimForm.date}
+                  onChange={(e) =>
+                    setInterimForm((f) => ({ ...f, date: e.target.value }))
+                  }
+                />
+              </FormField>
+              <FormField label="Amount (£)">
+                <input
+                  className="input"
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  value={interimForm.amount}
+                  onChange={(e) =>
+                    setInterimForm((f) => ({ ...f, amount: e.target.value }))
+                  }
+                />
+              </FormField>
+            </FormGrid>
+            <FormField label="Date paid" hint="Leave empty until it's paid.">
+              <input
+                className="input"
+                type="date"
+                value={interimForm.paidAt}
+                onChange={(e) =>
+                  setInterimForm((f) => ({ ...f, paidAt: e.target.value }))
+                }
+              />
+            </FormField>
+            <ModalFooter>
+              <button
+                className="btn-secondary"
+                onClick={() => setInterimForm(null)}
+              >
+                Cancel
+              </button>
+              <button className="btn-primary" onClick={saveInterim}>
+                Save
+              </button>
+            </ModalFooter>
+          </div>
         </Modal>
       )}
 

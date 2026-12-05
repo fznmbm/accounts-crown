@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useApp } from "../context/AppContext";
+import { useFeature } from "../context/LicenceContext";
 import PageHeader from "../components/PageHeader";
 import MetricCard from "../components/MetricCard";
 import {
@@ -132,6 +134,8 @@ function exportStaffPayments(payments, staff, year) {
 
 // ── Component ────────────────────────────────────────────────────────────────
 export default function Reports() {
+  // Company Accounts add-on: VAT lives on its own page
+  const accountsOn = useFeature("accounts");
   const {
     invoices,
     payments,
@@ -389,7 +393,14 @@ export default function Reports() {
                     label: "Monthly P&L",
                     fn: () => exportMonthlyPL(monthly, year, clientLabel),
                   },
-                  { label: "VAT summary", fn: () => exportVAT(quarters, year) },
+                  ...(accountsOn
+                    ? []
+                    : [
+                        {
+                          label: "VAT summary",
+                          fn: () => exportVAT(quarters, year),
+                        },
+                      ]),
                   {
                     label: "All invoices",
                     fn: () => exportInvoices(invoices, year),
@@ -744,68 +755,88 @@ export default function Reports() {
           </div>
         )}
 
-        {/* VAT by quarter */}
-        <div className="card overflow-hidden">
-          <div className="card-section flex items-center justify-between">
+        {/* VAT: the VAT page (Company Accounts add-on) or calendar quarters */}
+        {accountsOn ? (
+          <Link
+            to="/vat"
+            className="card p-4 sm:p-5 flex items-center justify-between gap-3 hover:bg-gray-50 dark:hover:bg-gray-700/40"
+          >
             <div>
-              <h3 className="section-title">VAT summary by quarter — {year}</h3>
+              <h3 className="section-title">VAT</h3>
               <p className="muted mt-0.5">
-                Share with your accountant each quarter
+                Your VAT returns on your own quarters and scheme — what you owe,
+                why, and the pack for your accountant.
               </p>
             </div>
-            <button
-              className="btn-ghost text-xs"
-              onClick={() => exportVAT(quarters, year)}
-            >
-              ↓ CSV
-            </button>
-          </div>
-          <table className="min-w-full text-sm">
-            <thead>
-              <tr className={theadBg}>
-                <th className="th">Quarter</th>
-                <th className="th-r">Net (ex-VAT)</th>
-                <th className="th-r">VAT @ 20%</th>
-                <th className="th-r">Gross (inc-VAT)</th>
-              </tr>
-            </thead>
-            <tbody className={divRow}>
-              {quarters.map((q) => (
-                <tr
-                  key={q.label}
-                  className={`tr ${q.gross === 0 ? "opacity-30" : ""}`}
-                >
-                  <td className="td font-medium">{q.label}</td>
-                  <td className="td-r text-gray-700 dark:text-gray-300">
-                    {dash(q.net)}
+            <span className="text-blue-600 dark:text-blue-400 text-sm font-medium whitespace-nowrap">
+              Open VAT ›
+            </span>
+          </Link>
+        ) : (
+          <div className="card overflow-hidden">
+            <div className="card-section flex items-center justify-between">
+              <div>
+                <h3 className="section-title">
+                  VAT summary by quarter — {year}
+                </h3>
+                <p className="muted mt-0.5">
+                  Share with your accountant each quarter
+                </p>
+              </div>
+              <button
+                className="btn-ghost text-xs"
+                onClick={() => exportVAT(quarters, year)}
+              >
+                ↓ CSV
+              </button>
+            </div>
+            <table className="min-w-full text-sm">
+              <thead>
+                <tr className={theadBg}>
+                  <th className="th">Quarter</th>
+                  <th className="th-r">Net (ex-VAT)</th>
+                  <th className="th-r">VAT @ 20%</th>
+                  <th className="th-r">Gross (inc-VAT)</th>
+                </tr>
+              </thead>
+              <tbody className={divRow}>
+                {quarters.map((q) => (
+                  <tr
+                    key={q.label}
+                    className={`tr ${q.gross === 0 ? "opacity-30" : ""}`}
+                  >
+                    <td className="td font-medium">{q.label}</td>
+                    <td className="td-r text-gray-700 dark:text-gray-300">
+                      {dash(q.net)}
+                    </td>
+                    <td className="td-r font-medium text-blue-700 dark:text-blue-400">
+                      {dash(q.vat)}
+                    </td>
+                    <td className="td-r font-semibold text-gray-900 dark:text-gray-100">
+                      {dash(q.gross)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className={tfootBg}>
+                  <td className="td font-bold text-gray-900 dark:text-gray-100">
+                    Annual total
                   </td>
-                  <td className="td-r font-medium text-blue-700 dark:text-blue-400">
-                    {dash(q.vat)}
+                  <td className="td-r font-semibold">
+                    {fmt(quarters.reduce((s, q) => s + q.net, 0))}
                   </td>
-                  <td className="td-r font-semibold text-gray-900 dark:text-gray-100">
-                    {dash(q.gross)}
+                  <td className="td-r font-semibold text-blue-700 dark:text-blue-400">
+                    {fmt(quarters.reduce((s, q) => s + q.vat, 0))}
+                  </td>
+                  <td className="td-r font-bold">
+                    {fmt(quarters.reduce((s, q) => s + q.gross, 0))}
                   </td>
                 </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr className={tfootBg}>
-                <td className="td font-bold text-gray-900 dark:text-gray-100">
-                  Annual total
-                </td>
-                <td className="td-r font-semibold">
-                  {fmt(quarters.reduce((s, q) => s + q.net, 0))}
-                </td>
-                <td className="td-r font-semibold text-blue-700 dark:text-blue-400">
-                  {fmt(quarters.reduce((s, q) => s + q.vat, 0))}
-                </td>
-                <td className="td-r font-bold">
-                  {fmt(quarters.reduce((s, q) => s + q.gross, 0))}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
+              </tfoot>
+            </table>
+          </div>
+        )}
 
         {/* Aged debtor report */}
         {agedDebtors.length > 0 && (
