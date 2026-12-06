@@ -60,8 +60,16 @@ const EMPTY = {
 };
 
 export default function Allocations() {
-  const { allocations, setAllocations, routes, staff, invoices, attendance } =
-    useApp();
+  const {
+    allocations,
+    setAllocations,
+    routes,
+    staff,
+    invoices,
+    attendance,
+    submissions = [],
+    payments = [],
+  } = useApp();
 
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -425,16 +433,59 @@ export default function Allocations() {
 
   const del = async (id) => {
     const alloc = allocations.find((a) => a.id === id);
+    if (!alloc) return;
+    const label = `Route ${cleanNum(alloc.routeNumber || "")} — ${MONTHS[alloc.month]} ${alloc.year}`;
+
+    // B-22: what already depends on this allocation — what people are owed
+    // comes from it, so deleting changes their balance
+    const people = [
+      alloc.regularStaffId,
+      alloc.paStaffId,
+      ...(alloc.coverEntries || []).map((c) => c.staffId),
+    ].filter(Boolean);
+    const name = (sid) => staff.find((x) => x.id === sid)?.name || "Someone";
+    const subs = submissions.filter(
+      (x) =>
+        people.includes(x.staffId) &&
+        x.month === alloc.month &&
+        x.year === alloc.year &&
+        ["submitted", "approved", "office_recorded"].includes(x.status),
+    );
+    const paid = payments.filter(
+      (p) =>
+        p.allocationIds?.includes(alloc.id) ||
+        (people.includes(p.staffId) &&
+          p.month === alloc.month &&
+          p.year === alloc.year),
+    );
+    const dup =
+      allocations.filter(
+        (a) =>
+          a.routeId === alloc.routeId &&
+          a.month === alloc.month &&
+          a.year === alloc.year,
+      ).length > 1;
+    const warnings = [
+      subs.length &&
+        `${subs.map((x) => x.staffName || name(x.staffId)).join(", ")} ${subs.length === 1 ? "has" : "have"} already submitted for this month.`,
+      paid.length &&
+        `${[...new Set(paid.map((p) => (p.isExternal ? p.externalName : name(p.staffId))))].join(", ")} ${paid.length === 1 ? "has" : "have"} already been paid for this month (${fmt(paid.reduce((t, p) => t + (Number(p.amount) || 0), 0))}).`,
+    ].filter(Boolean);
+
     const confirmed = await showConfirm({
       title: "Delete this allocation?",
-      message: `Route ${cleanNum(alloc?.routeNumber || "")} — ${MONTHS[alloc?.month]} ${alloc?.year}. This cannot be undone.`,
+      message: warnings.length
+        ? `${label}. ${warnings.join(" ")} ${dup ? "The other allocation for this route stays, so check it covers everyone." : "Without an allocation, what they're owed for this route drops to £0 and their submission or payment won't match."} This cannot be undone.`
+        : `${label}. This cannot be undone.`,
       type: "danger",
-      confirmLabel: "Delete",
+      confirmLabel: warnings.length ? "Delete anyway" : "Delete",
     });
-    if (confirmed) {
-      setAllocations(allocations.filter((a) => a.id !== id));
-      toast.success("Allocation deleted.");
-    }
+    if (!confirmed) return;
+    const ok = await setAllocations(
+      allocations.filter((a) => a.id !== id),
+      { action: "delete", id, label: `Allocation ${label}` },
+    );
+    if (ok !== false) toast.success("Allocation deleted.");
   };
 
   // Filter by month/year
