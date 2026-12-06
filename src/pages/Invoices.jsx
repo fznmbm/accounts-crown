@@ -542,19 +542,86 @@ export default function Invoices() {
 
   const del = async (id) => {
     const inv = invoices.find((x) => x.id === id);
+    if (!inv) return;
+    const isCN = inv.type === "credit_note";
+    const no = `#${inv.invoiceNumber}`;
+
+    // B-21: never leave payments, credit notes or revisions pointing at
+    // an invoice that's gone (income, VAT and money owed would go wrong)
+    const paidBy = isCN
+      ? []
+      : remittances.filter((r) =>
+          (r.items || []).some(
+            (it) =>
+              invNum(it.invoiceNumber) === invNum(inv.invoiceNumber) &&
+              !/^CN/i.test(String(it.invoiceNumber || "").trim()),
+          ),
+        );
+    const credits = isCN
+      ? []
+      : invoices.filter(
+          (x) => x.type === "credit_note" && x.originalInvoiceId === inv.id,
+        );
+    const block = (title, message) =>
+      showConfirm({ title, message, type: "warning", confirmLabel: "OK" });
+
+    if (paidBy.length) {
+      await block(
+        `${no} has been paid — it can't be deleted`,
+        `It's paid by ${paidBy
+          .map(
+            (r) =>
+              `remittance ${r.paymentNumber || ""} (${r.paymentDate || "no date"})`,
+          )
+          .join(
+            ", ",
+          )}. Deleting it would leave that money with no invoice and make your income and VAT wrong. If the invoice was wrong, issue a credit note or a revision instead. If the payment was recorded by mistake, delete it on Remittances first.`,
+      );
+      return;
+    }
+    if (credits.length) {
+      await block(
+        `${no} has a credit note — it can't be deleted`,
+        `Credit note ${credits.map((c) => `#${c.invoiceNumber}`).join(", ")} is against this invoice. Delete the credit note first if both were made by mistake.`,
+      );
+      return;
+    }
+    if (inv.isRevised) {
+      await block(
+        `${no} has been replaced — it's kept as a record`,
+        `It was revised as #${inv.revisedBy}. The old version stays so you can see what was sent. To undo the revision, delete #${inv.revisedBy} and this one becomes current again.`,
+      );
+      return;
+    }
+
+    // Deleting a revision puts the original back as the current invoice
+    const original =
+      !isCN && inv.originalInvoiceId
+        ? invoices.find((x) => x.id === inv.originalInvoiceId && x.isRevised)
+        : null;
+
     const confirmed = await showConfirm({
-      title: `Delete invoice #${inv?.invoiceNumber}?`,
-      message: `Route ${cleanNum(inv?.routeNumber || "")} — ${inv?.routeName || ""}. This cannot be undone.`,
+      title: `Delete ${isCN ? "credit note" : "invoice"} ${no}?`,
+      message: `Route ${cleanNum(inv.routeNumber || "")} — ${inv.routeName || ""}.${original ? ` The original #${original.invoiceNumber} becomes the current invoice again.` : ""} This cannot be undone.`,
       type: "danger",
       confirmLabel: "Delete",
     });
-    if (confirmed) {
-      setInvoices(
-        invoices.filter((x) => x.id !== id),
-        { action: "delete", id, label: `Invoice #${inv?.invoiceNumber}` },
-      );
-      toast.success(`Invoice #${inv?.invoiceNumber} deleted.`);
-    }
+    if (!confirmed) return;
+    const ok = await setInvoices(
+      invoices
+        .filter((x) => x.id !== id)
+        .map((x) =>
+          original && x.id === original.id
+            ? { ...x, isRevised: false, revisedBy: null }
+            : x,
+        ),
+      {
+        action: "delete",
+        id,
+        label: `${isCN ? "Credit note" : "Invoice"} ${no}${original ? ` (original #${original.invoiceNumber} restored)` : ""}`,
+      },
+    );
+    if (ok !== false) toast.success(`${no} deleted.`);
   };
 
   const handleFiles = async (files) => {
