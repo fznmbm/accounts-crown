@@ -155,11 +155,20 @@ export default function Allocations() {
 
   // Auto-fill route details when route selected — the same calculation as
   // Attendance → Generate (lib/allocationCalc), so both always agree
-  const handleRouteChange = (e) => {
-    const routeId = e.target.value;
+  const handleRouteChange = (e) =>
+    fillFromRoute(e.target.value, Number(form.month), Number(form.year));
+
+  // Changing the month or year on a new allocation refills it (B-26)
+  const handlePeriodChange = (field) => (e) => {
+    const value = e.target.value;
+    const month = field === "month" ? Number(value) : Number(form.month);
+    const year = field === "year" ? Number(value) : Number(form.year);
+    setForm((p) => ({ ...p, [field]: value }));
+    if (!editing && form.routeId) fillFromRoute(form.routeId, month, year);
+  };
+
+  const fillFromRoute = (routeId, month, year) => {
     const route = routes.find((r) => r.id === routeId);
-    const month = Number(form.month);
-    const year = Number(form.year);
 
     // One allocation per route per month: open the existing one instead
     const existing = allocations.find(
@@ -217,6 +226,8 @@ export default function Allocations() {
     setForm((p) => ({
       ...p,
       routeId,
+      month,
+      year,
       totalDays,
       regularRate,
       regularStaffId: regularStaffId || p.regularStaffId,
@@ -557,6 +568,56 @@ export default function Allocations() {
     return null;
   };
 
+  // ── B-29: attendance decides who worked and how many days ───────────────
+  // When the route has an attendance register for the month, people and days
+  // are locked here and changed on Attendance (where the dates are). Rates,
+  // extras and notes stay editable. No register → everything editable.
+  const formRoute = showModal
+    ? routes.find((r) => r.id === form.routeId)
+    : null;
+  const formCalc = formRoute
+    ? calcAllocation({
+        route: formRoute,
+        records: routeMonthRecords(
+          attendance,
+          formRoute,
+          Number(form.month),
+          Number(form.year),
+        ),
+        staff,
+        month: Number(form.month),
+        year: Number(form.year),
+      })
+    : null;
+  const daysLocked = !!formCalc;
+  const formDrift =
+    editing && formCalc ? allocationDrift(editing, formCalc) : [];
+  const openAttendance = () => {
+    localStorage.setItem("att_month", String(form.month));
+    localStorage.setItem("att_year", String(form.year));
+    window.location.assign("/attendance");
+  };
+  // Out-of-date allocation being edited: take attendance's people and days,
+  // keep the rates, extras and notes already in the form
+  const refreshFromAttendance = () =>
+    openEdit(
+      updateAllocation(
+        {
+          ...editing,
+          regularRate: Number(form.regularRate) || 0,
+          paRate: Number(form.paRate) || 0,
+          coverEntries: [
+            ...(form.coverEntries || []),
+            ...(form.paCoverEntries || []),
+          ],
+          additiveEntries: form.additiveEntries,
+          absenceReason: form.absenceReason,
+          notes: form.notes,
+        },
+        formCalc,
+      ),
+    );
+
   // ── Cover list (drivers or PAs) — same form for both ─────────────────────
   // kind "driver" edits form.coverEntries, kind "pa" edits form.paCoverEntries
   const renderCoverList = (kind) => {
@@ -586,34 +647,38 @@ export default function Allocations() {
               {kind === "pa" ? "(when the regular PA is off)" : "(optional)"}
             </span>
           </p>
-          <button
-            type="button"
-            className="btn-ghost text-xs"
-            onClick={() =>
-              setForm((p) => ({
-                ...p,
-                [key]: [
-                  ...(p[key] || []),
-                  {
-                    id: uid(),
-                    staffId: "",
-                    staffName: "",
-                    days: "",
-                    rate: (kind === "pa" ? p.paRate : p.regularRate) || "",
-                    amount: 0,
-                    isExternal: false,
-                    ...(kind === "pa" ? { role: "pa" } : {}),
-                  },
-                ],
-              }))
-            }
-          >
-            + Add cover {word}
-          </button>
+          {!daysLocked && (
+            <button
+              type="button"
+              className="btn-ghost text-xs"
+              onClick={() =>
+                setForm((p) => ({
+                  ...p,
+                  [key]: [
+                    ...(p[key] || []),
+                    {
+                      id: uid(),
+                      staffId: "",
+                      staffName: "",
+                      days: "",
+                      rate: (kind === "pa" ? p.paRate : p.regularRate) || "",
+                      amount: 0,
+                      isExternal: false,
+                      ...(kind === "pa" ? { role: "pa" } : {}),
+                    },
+                  ],
+                }))
+              }
+            >
+              + Add cover {word}
+            </button>
+          )}
         </div>
         {list.length === 0 && (
           <p className="text-xs text-gray-400 dark:text-gray-500">
-            No cover {word}s — tap "+ Add cover {word}" to add one.
+            {daysLocked
+              ? `No cover ${word}s in the attendance register.`
+              : `No cover ${word}s — tap "+ Add cover ${word}" to add one.`}
           </p>
         )}
         {list.some(
@@ -633,21 +698,32 @@ export default function Allocations() {
               <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">
                 Cover {word} {i + 1}
               </p>
-              <button
-                type="button"
-                className="btn-ghost text-xs text-red-500 hover:text-red-700"
-                onClick={() =>
-                  setForm((p) => ({
-                    ...p,
-                    [key]: (p[key] || []).filter((_, j) => j !== i),
-                  }))
-                }
-              >
-                Remove
-              </button>
+              {!daysLocked && (
+                <button
+                  type="button"
+                  className="btn-ghost text-xs text-red-500 hover:text-red-700"
+                  onClick={() =>
+                    setForm((p) => ({
+                      ...p,
+                      [key]: (p[key] || []).filter((_, j) => j !== i),
+                    }))
+                  }
+                >
+                  Remove
+                </button>
+              )}
             </div>
             <FormField label="Staff member">
-              {c.isExternal ? (
+              {daysLocked ? (
+                <p className="text-sm text-gray-900 dark:text-gray-100 py-1.5">
+                  {c.staffName ||
+                    staff.find((x) => x.id === c.staffId)?.name ||
+                    "—"}
+                  {c.isExternal && (
+                    <span className="text-xs text-gray-500"> (external)</span>
+                  )}
+                </p>
+              ) : c.isExternal ? (
                 <input
                   className="input text-sm"
                   value={c.staffName}
@@ -674,21 +750,23 @@ export default function Allocations() {
                   ))}
                 </select>
               )}
-              <label className="flex items-center gap-2 mt-1 py-1 text-xs text-gray-500 dark:text-gray-400 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={c.isExternal || false}
-                  onChange={(e) =>
-                    update(i, {
-                      isExternal: e.target.checked,
-                      staffId: "",
-                      staffName: "",
-                    })
-                  }
-                  className="w-4 h-4 rounded"
-                />
-                External / temp (not in staff list)
-              </label>
+              {!daysLocked && (
+                <label className="flex items-center gap-2 mt-1 py-1 text-xs text-gray-500 dark:text-gray-400 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={c.isExternal || false}
+                    onChange={(e) =>
+                      update(i, {
+                        isExternal: e.target.checked,
+                        staffId: "",
+                        staffName: "",
+                      })
+                    }
+                    className="w-4 h-4 rounded"
+                  />
+                  External / temp (not in staff list)
+                </label>
+              )}
             </FormField>
             <FormGrid cols={2}>
               <FormField label="Days covered">
@@ -699,6 +777,7 @@ export default function Allocations() {
                   min="0"
                   step="0.5"
                   value={c.days}
+                  disabled={daysLocked}
                   onChange={(e) =>
                     update(i, {
                       days: e.target.value,
@@ -1228,7 +1307,8 @@ export default function Allocations() {
                 <select
                   className="input"
                   value={form.month}
-                  onChange={f("month")}
+                  onChange={handlePeriodChange("month")}
+                  disabled={!!editing && daysLocked}
                 >
                   {MONTHS.map((m, i) => (
                     <option key={i} value={i}>
@@ -1241,7 +1321,8 @@ export default function Allocations() {
                 <select
                   className="input"
                   value={form.year}
-                  onChange={f("year")}
+                  onChange={handlePeriodChange("year")}
+                  disabled={!!editing && daysLocked}
                 >
                   {YEARS.map((y) => (
                     <option key={y} value={y}>
@@ -1251,6 +1332,43 @@ export default function Allocations() {
                 </select>
               </FormField>
             </FormGrid>
+
+            {daysLocked && (
+              <div className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/20 p-3 text-sm space-y-1.5">
+                <p className="text-blue-900 dark:text-blue-200">
+                  👥 Who worked and how many days come from the{" "}
+                  <b>Attendance register</b>, where each day is recorded. Rates,
+                  extras and notes can be changed here.
+                </p>
+                <button
+                  type="button"
+                  className="text-blue-700 dark:text-blue-300 underline text-xs"
+                  onClick={openAttendance}
+                >
+                  Change who drove on Attendance →
+                </button>
+                {formDrift.length > 0 && (
+                  <div className="pt-1.5 border-t border-blue-200 dark:border-blue-800">
+                    <p className="text-amber-800 dark:text-amber-300 text-xs">
+                      ⚠ Attendance has changed since this allocation was made:{" "}
+                      {formDrift
+                        .map(
+                          (d) =>
+                            `${d.role === "total" ? "Days run" : d.name || staff.find((x) => x.id === d.staffId)?.name || "Driver"} ${d.from} → ${d.to}`,
+                        )
+                        .join(" · ")}
+                    </p>
+                    <button
+                      type="button"
+                      className="btn-secondary text-xs mt-1"
+                      onClick={refreshFromAttendance}
+                    >
+                      Use attendance figures
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             <FormField
               label="Total days invoiced"
@@ -1263,6 +1381,7 @@ export default function Allocations() {
                   min="0"
                   value={form.totalDays}
                   onChange={f("totalDays")}
+                  disabled={daysLocked}
                   placeholder="22"
                 />
                 {form.routeId &&
@@ -1298,6 +1417,7 @@ export default function Allocations() {
                     className="input"
                     value={form.regularStaffId}
                     onChange={handleRegularStaffChange}
+                    disabled={daysLocked}
                   >
                     <option value="">Select…</option>
                     {drivers.map((s) => (
@@ -1314,6 +1434,7 @@ export default function Allocations() {
                     min="0"
                     value={form.regularDays}
                     onChange={f("regularDays")}
+                    disabled={daysLocked}
                     placeholder="0"
                   />
                 </FormField>
@@ -1566,6 +1687,7 @@ export default function Allocations() {
                       <select
                         className="input"
                         value={form.paStaffId}
+                        disabled={daysLocked}
                         onChange={(e) => {
                           const s = staff.find((x) => x.id === e.target.value);
                           setForm((p) => ({
@@ -1590,6 +1712,7 @@ export default function Allocations() {
                         min="0"
                         step="0.5"
                         value={form.paDays}
+                        disabled={daysLocked}
                         onChange={(e) =>
                           setForm((p) => ({ ...p, paDays: e.target.value }))
                         }

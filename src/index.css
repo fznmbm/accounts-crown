@@ -68,7 +68,9 @@
            placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500
            focus:border-transparent transition-shadow
            dark:bg-gray-800 dark:border-gray-600 dark:text-gray-100
-           dark:placeholder-gray-500 dark:focus:ring-blue-400;
+           dark:placeholder-gray-500 dark:focus:ring-blue-400
+           disabled:bg-gray-100 disabled:text-gray-500 disabled:cursor-not-allowed
+           dark:disabled:bg-gray-900 dark:disabled:text-gray-400;
   }
 
   /* ── Buttons ── */
