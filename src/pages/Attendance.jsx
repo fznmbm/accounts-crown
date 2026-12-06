@@ -13,7 +13,16 @@ import {
   currentMonth,
   currentYear,
   paDaysFromAttendance,
+  getAllocTotalCost,
+  cleanNum,
+  fmt,
 } from "../lib/utils";
+import {
+  calcAllocation,
+  routeMonthRecords,
+  allocationDrift,
+  updateAllocation,
+} from "../lib/allocationCalc";
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri"];
 const NO_RUN_REASONS = [
@@ -114,6 +123,8 @@ export default function Attendance() {
     holidays,
     allocations,
     setAllocations,
+    invoices = [],
+    submissions = [],
   } = useApp();
 
   // const [month, setMonth] = useState(currentMonth());
@@ -876,309 +887,37 @@ export default function Attendance() {
       return;
     }
 
-    // Group by route
-
-    // Group by route
-    const byRoute = {};
-    monthAtt.forEach((a) => {
-      if (!byRoute[a.routeId]) byRoute[a.routeId] = [];
-      byRoute[a.routeId].push(a);
-    });
-
-    // For each route calculate driver splits
+    // One allocation per route that ran; routes that already have one are
+    // kept up to date by the "out of date" bar instead (lib/allocationCalc)
     const newAllocations = [];
     const skipped = [];
-
-    Object.entries(byRoute).forEach(([routeId, records]) => {
+    [...new Set(monthAtt.map((a) => a.routeId))].forEach((routeId) => {
       const route = routes.find((r) => r.id === routeId);
       if (!route) return;
-
-      // Check if allocation already exists for this route/month
-      const existing = allocations.find(
-        (a) => a.routeId === routeId && a.month === month && a.year === year,
-      );
-      if (existing) {
+      if (
+        allocations.some(
+          (a) => a.routeId === routeId && a.month === month && a.year === year,
+        )
+      ) {
         skipped.push(route.number);
         return;
       }
-
-      // Filter out non-operational day records (stale data from before operational days were set)
-      const opDays = route.operationalDays || [1, 2, 3, 4, 5];
-      const opRecords = records.filter((a) => {
-        const dow = new Date(a.date).getDay();
-        return opDays.includes(dow);
-      });
-
-      // Total days — only operational days
-      const totalDays = opRecords.reduce((s, a) => s + (a.daysValue ?? 1), 0);
-
-      // Group days by driver
-      const driverDays = {};
-      opRecords.forEach((a) => {
-        // For half days, split between AM and PM drivers
-        // Split run — full day but split 0.5 each between AM and PM drivers
-        if (a.isSplitRun) {
-          // Use name as fallback key for external drivers (no driverId)
-          const amKey = a.amDriverId || a.amDriverName || null;
-          const pmKey = a.pmDriverId || a.pmDriverName || null;
-          if (amKey) {
-            if (!driverDays[amKey])
-              driverDays[amKey] = {
-                driverId: a.amDriverId || "",
-                name: a.amDriverName || "",
-                days: 0,
-                isCover: false,
-                isExternal: !a.amDriverId,
-              };
-            driverDays[amKey].days += 0.5;
-          }
-          if (pmKey && pmKey !== amKey) {
-            if (!driverDays[pmKey])
-              driverDays[pmKey] = {
-                driverId: a.pmDriverId || "",
-                name: a.pmDriverName || "",
-                days: 0,
-                isCover: true,
-                isExternal: !a.pmDriverId,
-              };
-            driverDays[pmKey].days += 0.5;
-          } else if (amKey && !pmKey) {
-            // No PM driver — AM driver did both halves
-            driverDays[amKey].days += 0.5;
-          }
-          return;
-        }
-        // Half day — route genuinely only ran 0.5 days, one driver
-        if (a.status === "half_day") {
-          const key = a.driverId || null;
-          if (!key) return;
-          if (!driverDays[key])
-            driverDays[key] = {
-              driverId: a.driverId,
-              name: a.driverName || "",
-              days: 0,
-              isCover: a.isCoverDriver,
-            };
-          driverDays[key].days += 0.5;
-          return;
-        }
-        const key =
-          a.driverId ||
-          (a.isExternalDriver ? a.externalDriverName : null) ||
-          a.driverName ||
-          null;
-        if (!key) return;
-        if (!driverDays[key]) {
-          driverDays[key] = {
-            driverId: a.driverId || "",
-            name: a.isExternalDriver
-              ? a.externalDriverName
-              : a.driverName || "",
-            days: 0,
-            isCover: a.isCoverDriver,
-            isExternal: a.isExternalDriver || false,
-          };
-        }
-        driverDays[key].days += a.daysValue ?? 1;
-      });
-
-      // Regular = primary driver on the route, not whoever has most days
-      const primaryDriverId = route.primaryDriverId;
-      const driverArr = Object.values(driverDays);
-      const regular = primaryDriverId
-        ? driverArr.find((d) => d.driverId === primaryDriverId) ||
-          driverArr.sort((a, b) => b.days - a.days)[0]
-        : driverArr.sort((a, b) => b.days - a.days)[0];
-
-      if (!regular) return;
-
-      const regularRate = route.driverDailyRate || 0;
-
-      // Check for mid-month rate change (replacement band with effectiveFrom date)
-      const datedBand = (route.rateBands || []).find(
-        (b) => !b.isAdditive && b.effectiveFrom,
-      );
-      // Check for day-of-week rate band (no effectiveFrom — e.g. "Mon & Fri £100")
-      const undatedReplacementBand = (route.rateBands || []).find(
-        (b) => !b.isAdditive && !b.effectiveFrom,
-      );
-      const newPayRate = datedBand
-        ? parseFloat(datedBand.driverRate) || regularRate
-        : regularRate;
-
-      let regularAmount;
-      let rateNote = "";
-      let hasRateSplit = false;
-      if (datedBand && regular.driverId) {
-        let payTotal = 0;
-        let daysBefore = 0;
-        let daysAfter = 0;
-        opRecords.forEach((a) => {
-          const isAfter = a.date >= datedBand.effectiveFrom;
-          const rate = isAfter ? newPayRate : regularRate;
-          if (a.isSplitRun) {
-            if (a.amDriverId === regular.driverId) {
-              payTotal += 0.5 * rate;
-              if (isAfter) daysAfter += 0.5;
-              else daysBefore += 0.5;
-            }
-            if (a.pmDriverId === regular.driverId) {
-              payTotal += 0.5 * rate;
-              if (isAfter) daysAfter += 0.5;
-              else daysBefore += 0.5;
-            }
-          } else if (a.driverId === regular.driverId) {
-            const d = a.daysValue ?? 1;
-            payTotal += d * rate;
-            if (isAfter) daysAfter += d;
-            else daysBefore += d;
-          }
-        });
-        regularAmount = Math.round(payTotal * 100) / 100;
-        if (daysBefore > 0 && daysAfter > 0) {
-          hasRateSplit = true;
-          rateNote = `Rate change ${new Date(datedBand.effectiveFrom).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}: ${daysBefore}d × £${regularRate} + ${daysAfter}d × £${newPayRate}`;
-        }
-      } else if (undatedReplacementBand) {
-        const bandRate =
-          parseFloat(undatedReplacementBand.driverRate) || regularRate;
-        if (undatedReplacementBand.dayOfWeek?.length > 0 && regular.driverId) {
-          // Auto-calculate pay by checking each attendance record's day of week
-          let payTotal = 0;
-          let stdDays = 0;
-          let bandDaysCount = 0;
-          opRecords.forEach((a) => {
-            const dow = new Date(a.date).getDay();
-            const isBandDay = undatedReplacementBand.dayOfWeek.includes(dow);
-            const rate = isBandDay ? bandRate : regularRate;
-            if (a.isSplitRun) {
-              if (a.amDriverId === regular.driverId) {
-                payTotal += 0.5 * rate;
-                if (isBandDay) bandDaysCount += 0.5;
-                else stdDays += 0.5;
-              }
-              if (a.pmDriverId === regular.driverId) {
-                payTotal += 0.5 * rate;
-                if (isBandDay) bandDaysCount += 0.5;
-                else stdDays += 0.5;
-              }
-            } else if (a.driverId === regular.driverId) {
-              const d = a.daysValue ?? 1;
-              payTotal += d * rate;
-              if (isBandDay) bandDaysCount += d;
-              else stdDays += d;
-            }
-          });
-          regularAmount = Math.round(payTotal * 100) / 100;
-          if (bandDaysCount > 0) {
-            hasRateSplit = true;
-            rateNote = `Rate split (${undatedReplacementBand.description}): ${stdDays}d × £${regularRate} + ${bandDaysCount}d × £${bandRate} = £${regularAmount}`;
-          }
-        } else {
-          // dayOfWeek not set on band — flag for manual review
-          regularAmount = Math.round(regular.days * regularRate * 100) / 100;
-          hasRateSplit = true;
-          rateNote = `Day-specific rate band "${undatedReplacementBand.description}" (£${bandRate}/day for some days) — review and adjust owed amount.`;
-        }
-      } else {
-        regularAmount = Math.round(regular.days * regularRate * 100) / 100;
-      }
-
-      // All other drivers = cover entries
-      const coverArr = driverArr.filter((d) => d.driverId !== regular.driverId);
-      const coverEntries = coverArr.map((c) => {
-        const coverStaff = staff.find((s) => s.id === c.driverId);
-        const rate = regularRate; // default — user can edit
-        return {
-          id: uid(),
-          staffId: c.driverId || "",
-          staffName: c.name || coverStaff?.name || "",
-          days: c.days,
-          rate,
-          amount: Math.round(c.days * rate * 100) / 100,
-          isExternal: c.isExternal || !c.driverId,
-        };
-      });
-
-      // Legacy single temp fields — populate from first cover entry for backwards compat
-      const firstCover = coverEntries[0];
-
-      // Additive band entries — pre-populated as placeholders (days entered manually)
-      // const additiveBands = (route.rateBands || []).filter((b) => b.isAdditive);
-      // const additiveEntries = additiveBands.map((b) => ({
-      //   id: uid(),
-      //   bandId: b.id,
-      //   description: b.description,
-      //   staffId: regular.driverId || "",
-      //   staffName: regular.name || "",
-      //   days: 0,
-      //   rate: Number(b.driverRate) || 0,
-      //   amount: 0,
-      // }));
-
-      // PA cost from attendance — the route's PA is the regular; any other PA
-      // who did the run is a cover PA (kept in coverEntries, role "pa")
-      const primaryPAId = route.primaryPAId;
-      const primaryPA = primaryPAId
-        ? staff.find((s) => s.id === primaryPAId)
-        : null;
-      const paPayRate = route.paPayRate || 0;
-      const paSplit = primaryPAId ? paDaysFromAttendance(opRecords) : [];
-      const regularPA = paSplit.find((p) => p.staffId === primaryPAId);
-      const paDays = regularPA?.days || 0;
-      const paAmount = Math.round(paDays * paPayRate * 100) / 100;
-      const paCoverEntries = paSplit
-        .filter((p) => p !== regularPA)
-        .map((p) => ({
-          id: uid(),
-          staffId: p.staffId || "",
-          staffName:
-            p.name || staff.find((s) => s.id === p.staffId)?.name || "",
-          days: p.days,
-          rate: paPayRate,
-          amount: Math.round(p.days * paPayRate * 100) / 100,
-          isExternal: p.isExternal,
-          role: "pa",
-        }));
-
-      newAllocations.push({
-        id: uid(),
-        routeId,
-        routeNumber: route.number,
-        routeName: route.name,
+      const calc = calcAllocation({
+        route,
+        records: routeMonthRecords(attendance, route, month, year),
+        staff,
         month,
         year,
-        totalDays,
-        regularStaffId: regular.driverId,
-        regularDays: regular.days,
-        regularRate,
-        regularAmount,
-        // Legacy fields
-        tempStaffId: firstCover?.staffId || null,
-        tempStaffName: firstCover?.staffName || "",
-        tempDays: firstCover?.days || 0,
-        tempRate: firstCover?.rate || 0,
-        tempAmount: firstCover?.amount || 0,
-        // New multiple cover entries (cover drivers, then cover PAs)
-        coverEntries: [...coverEntries, ...paCoverEntries],
-        absenceReason: "",
-        notes: rateNote
-          ? `Auto-generated from attendance register. ${rateNote}`
-          : "Auto-generated from attendance register",
-        paStaffId: primaryPAId || null,
-        paStaffName: primaryPA?.name || "",
-        paDays,
-        paRate: paPayRate,
-        paAmount,
-        additiveEntries: [],
-        hasRateSplit,
-        createdAt: Date.now(),
       });
-    }); // ← closes Object.entries(byRoute).forEach
+      if (calc)
+        newAllocations.push({ id: uid(), ...calc, createdAt: Date.now() });
+    });
 
-    if (newAllocations.length === 0 && skipped.length > 0) {
+    if (newAllocations.length === 0) {
       toast.info(
-        `All routes already have allocations for ${MONTHS[month]} ${year}.`,
+        skipped.length > 0
+          ? `All routes already have allocations for ${MONTHS[month]} ${year}.${stale.length ? " Some are out of date — see the bar at the top." : ""}`
+          : "Nothing to generate.",
       );
       return;
     }
@@ -1202,6 +941,107 @@ export default function Attendance() {
         `${newAllocations.length} allocation${newAllocations.length !== 1 ? "s" : ""} generated. Go to Allocations to review rates.`,
       );
     }
+  };
+
+  // ── Allocations out of date with attendance ─────────────────────────────
+  // When the register changes after allocations were made (a missed day, a
+  // different driver), the bar at the top shows what changed and updates
+  // with one tap. Nothing changes until you tap; your rates, extras and
+  // notes are kept.
+  const stale = useMemo(
+    () =>
+      allocations
+        .filter((a) => a.month === month && a.year === year)
+        .map((a) => {
+          const route = routes.find((r) => r.id === a.routeId);
+          if (!route) return null;
+          const calc = calcAllocation({
+            route,
+            records: routeMonthRecords(attendance, route, month, year),
+            staff,
+            month,
+            year,
+          });
+          const drift = allocationDrift(a, calc);
+          if (!drift.length) return null;
+          const updated = calc ? updateAllocation(a, calc) : null;
+          const diff = updated
+            ? Math.round(
+                (getAllocTotalCost(updated) - getAllocTotalCost(a)) * 100,
+              ) / 100
+            : null;
+          const warnings = [];
+          const inv = calc
+            ? invoices.find(
+                (i) =>
+                  !i.isRevised &&
+                  i.type !== "credit_note" &&
+                  cleanNum(i.routeNumber) === cleanNum(route.number) &&
+                  i.month === month &&
+                  i.year === year,
+              )
+            : null;
+          if (
+            inv &&
+            Number(inv.daysWorked) &&
+            Number(inv.daysWorked) !== calc.totalDays
+          )
+            warnings.push(
+              `WSCC invoice #${inv.invoiceNumber} says ${inv.daysWorked} days — attendance now has ${calc.totalDays}. Revise it on Invoices.`,
+            );
+          drift
+            .filter((d) => d.staffId)
+            .forEach((d) => {
+              const sub = submissions.find(
+                (x) =>
+                  x.staffId === d.staffId &&
+                  x.month === month &&
+                  x.year === year &&
+                  ["submitted", "approved"].includes(x.status),
+              );
+              if (sub)
+                warnings.push(
+                  `${sub.staffName} already submitted ${fmt(sub.invoiceAmount)} — their amount changes.`,
+                );
+            });
+          return { route, alloc: a, updated, drift, diff, warnings };
+        })
+        .filter(Boolean),
+    [
+      allocations,
+      attendance,
+      routes,
+      staff,
+      invoices,
+      submissions,
+      month,
+      year,
+    ],
+  );
+  // "Not now" hides the bar until the register changes again
+  const staleKey = stale
+    .map((x) => `${x.alloc.id}:${x.drift.map((d) => d.to).join(",")}`)
+    .join("|");
+  const [staleHidden, setStaleHidden] = useState("");
+  const personName = (d) =>
+    d.name || staff.find((x) => x.id === d.staffId)?.name || "Driver";
+
+  const applyStale = async (items) => {
+    const byId = new Map(
+      items.filter((x) => x.updated).map((x) => [x.alloc.id, x.updated]),
+    );
+    if (!byId.size) return;
+    const ok = await setAllocations(
+      allocations.map((a) => byId.get(a.id) || a),
+      {
+        action: "update",
+        label: `Allocations updated from attendance — ${items.map((x) => x.route.number).join(", ")} (${MONTHS[month]} ${year})`,
+      },
+    );
+    if (ok !== false)
+      toast.success(
+        `${byId.size} allocation${byId.size !== 1 ? "s" : ""} updated from attendance.`,
+      );
   };
 
   // ── Month totals ──────────────────────────────────────────────────────────
@@ -1551,6 +1391,92 @@ export default function Attendance() {
       <div className="flex flex-1 overflow-hidden">
         {/* ── Main grid ── */}
         <div className="flex-1 overflow-auto">
+          {stale.length > 0 && staleHidden !== staleKey && (
+            <div className="m-3 sm:m-4 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 p-3 sm:p-4">
+              <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">
+                ⚠ {stale.length} allocation
+                {stale.length !== 1 ? "s are" : " is"} out of date with this
+                register
+              </p>
+              <ul className="mt-2 space-y-3">
+                {stale.map((x) => (
+                  <li key={x.alloc.id} className="text-sm">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-medium text-gray-900 dark:text-gray-100">
+                          Route {x.route.number}
+                          {x.diff != null && Math.abs(x.diff) >= 0.01 && (
+                            <span
+                              className={
+                                x.diff > 0
+                                  ? "text-amber-800 dark:text-amber-300"
+                                  : "text-green-700 dark:text-green-400"
+                              }
+                            >
+                              {" "}
+                              ({x.diff > 0 ? "+" : "−"}
+                              {fmt(Math.abs(x.diff))} staff cost)
+                            </span>
+                          )}
+                        </p>
+                        <p className="text-xs text-gray-700 dark:text-gray-300">
+                          {x.drift
+                            .map((d) =>
+                              d.role === "total"
+                                ? `Days run ${d.from} → ${d.to}`
+                                : `${personName(d)}${d.role === "pa" ? " (PA)" : ""} ${d.from} → ${d.to} days`,
+                            )
+                            .join(" · ")}
+                        </p>
+                        {x.warnings.map((w, i) => (
+                          <p
+                            key={i}
+                            className="text-xs text-red-700 dark:text-red-400 mt-0.5"
+                          >
+                            ⚠ {w}
+                          </p>
+                        ))}
+                        {!x.updated && (
+                          <p className="text-xs text-gray-600 dark:text-gray-400 mt-0.5">
+                            No attendance left for this route — check it on
+                            Allocations.
+                          </p>
+                        )}
+                      </div>
+                      {x.updated && (
+                        <button
+                          className="btn-secondary text-xs whitespace-nowrap"
+                          onClick={() => applyStale([x])}
+                        >
+                          Update allocation
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex flex-wrap gap-2 mt-3">
+                {stale.filter((x) => x.updated).length > 1 && (
+                  <button
+                    className="btn-primary text-sm"
+                    onClick={() => applyStale(stale)}
+                  >
+                    Update all
+                  </button>
+                )}
+                <button
+                  className="btn-ghost text-sm"
+                  onClick={() => setStaleHidden(staleKey)}
+                >
+                  Not now
+                </button>
+              </div>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
+                Your rates, extras and notes are kept — only days and amounts
+                change.
+              </p>
+            </div>
+          )}
           {activeRoutes.length === 0 ? (
             <div className="p-6">
               <EmptyState
