@@ -1,4 +1,5 @@
 import { MONTHS } from "./utils";
+import { toast } from "sonner";
 
 const fmt = (n) =>
   `£${Number(n).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -203,7 +204,7 @@ tbody td { border: 1px solid #bbb; padding: 6px 10px; }
     win.document.write(html);
     win.document.close();
   } else
-    alert(
+    toast.error(
       "Pop-up blocked — please allow pop-ups for this site to generate invoices.",
     );
 }

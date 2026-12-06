@@ -182,18 +182,23 @@ export default function InvoiceSubmissions() {
 
     setShowApproveModal(null);
     if (viewing?.id === sub.id) setViewing({ ...sub, status: "approved" });
-    alert(
-      `✓ Approved. Payment record of ${fmt(amount)} created for ${sub.staffName}.`,
+    toast.success(
+      `Approved. Payment record of ${fmt(amount)} created for ${sub.staffName}.`,
     );
   };
 
-  const recall = (sub) => {
+  const recall = async (sub) => {
     const hasPayment =
       sub.paymentId && payments.find((p) => p.id === sub.paymentId);
-    const msg = hasPayment
-      ? `Recall ${sub.staffName}'s submission?\n\n⚠ This will also DELETE the associated payment record of ${fmt(sub.invoiceAmount)}. The driver can resubmit and a new payment will be created on re-approval.`
-      : `Recall ${sub.staffName}'s submission? They will be able to edit and resubmit.`;
-    if (!confirm(msg)) return;
+    const yes = await showConfirm({
+      title: `Recall ${sub.staffName}'s submission?`,
+      message: hasPayment
+        ? `This will also DELETE the payment record of ${fmt(sub.invoiceAmount)}. They can resubmit, and a new payment is created when you approve it again.`
+        : "They will be able to edit and resubmit.",
+      type: hasPayment ? "danger" : "warning",
+      confirmLabel: "Recall",
+    });
+    if (!yes) return;
     setSubmissions(
       submissions.map((s) =>
         s.id === sub.id ? { ...s, status: "recalled", paymentId: null } : s,
@@ -204,13 +209,14 @@ export default function InvoiceSubmissions() {
       setViewing({ ...sub, status: "recalled", paymentId: null });
   };
 
-  const reject = (sub) => {
-    if (
-      !confirm(
-        `Reject ${sub.staffName}'s submission for ${MONTHS[sub.month]} ${sub.year}?`,
-      )
-    )
-      return;
+  const reject = async (sub) => {
+    const yes = await showConfirm({
+      title: `Reject ${sub.staffName}'s submission?`,
+      message: `${MONTHS[sub.month]} ${sub.year}. They'll see it as rejected in their portal.`,
+      type: "danger",
+      confirmLabel: "Reject",
+    });
+    if (!yes) return;
     setSubmissions(
       submissions.map((s) =>
         s.id === sub.id ? { ...s, status: "rejected" } : s,
@@ -361,7 +367,7 @@ export default function InvoiceSubmissions() {
     if (win) {
       win.document.write(html);
       win.document.close();
-    } else alert("Pop-up blocked — please allow pop-ups for this site.");
+    } else toast.error("Pop-up blocked — please allow pop-ups for this site.");
   };
 
   const totalSubmitted = useMemo(

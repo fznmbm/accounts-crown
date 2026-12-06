@@ -1762,7 +1762,7 @@ export default function Attendance() {
                                     +{unrecorded}
                                   </button>
                                   <button
-                                    onClick={() => {
+                                    onClick={async () => {
                                       const reasons = [
                                         {
                                           value: "inset_day",
@@ -1794,17 +1794,20 @@ export default function Attendance() {
                                         },
                                         { value: "other", label: "Other" },
                                       ];
-                                      const chosen = window.prompt(
-                                        `Mark all ${unrecorded} unrecorded routes as NO RUN for ${fmtDate(day)}?\n\nEnter reason number:\n` +
-                                          reasons
-                                            .map(
-                                              (r, i) => `${i + 1}. ${r.label}`,
-                                            )
-                                            .join("\n"),
-                                      );
+                                      const chosen = await showConfirm({
+                                        title: `Mark ${unrecorded} unrecorded route${unrecorded !== 1 ? "s" : ""} as no run?`,
+                                        message: fmtDate(day),
+                                        type: "warning",
+                                        confirmLabel: "Mark no run",
+                                        input: {
+                                          label: "Reason",
+                                          options: reasons,
+                                        },
+                                      });
                                       if (!chosen) return;
-                                      const idx = parseInt(chosen) - 1;
-                                      const reason = reasons[idx];
+                                      const reason = reasons.find(
+                                        (r) => r.value === chosen,
+                                      );
                                       if (!reason) return;
                                       const dateStr = dateKey(day);
                                       const newRecords = [];

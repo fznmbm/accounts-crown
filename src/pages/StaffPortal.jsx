@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useParams } from "react-router-dom";
+import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
 import { CONFIG } from "../config";
 //import { getOwnerUserId } from "../lib/getOwnerUserId";
@@ -367,7 +368,7 @@ export default function StaffPortal() {
           "The total doesn't look right. Please check the amounts.",
         invalid_period: "Please check the month and year.",
       }[err.message];
-      alert(
+      toast.error(
         "Submission failed: " +
           (friendly || err.message || "Please try again."),
       );
@@ -1103,7 +1104,7 @@ export default function StaffPortal() {
                 onClick={() => {
                   const err = validate();
                   if (err) {
-                    alert(err);
+                    toast.error(err);
                     return;
                   }
                   setShowReview(true);

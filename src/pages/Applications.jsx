@@ -4,6 +4,8 @@ import PageHeader from "../components/PageHeader";
 import Modal, { FormField, FormGrid, ModalFooter } from "../components/Modal";
 import EmptyState from "../components/EmptyState";
 import { uid, fmtD } from "../lib/utils";
+import { toast } from "sonner";
+import { useConfirm } from "../context/ConfirmContext";
 
 const STATUS_STYLE = {
   pending:
@@ -16,6 +18,7 @@ const STATUS_STYLE = {
 
 export default function Applications() {
   const { applications, setApplications, staff, setStaff, settings } = useApp();
+  const showConfirm = useConfirm();
 
   const [filter, setFilter] = useState("pending");
   const [viewing, setViewing] = useState(null);
@@ -92,18 +95,22 @@ export default function Applications() {
     updateStatus(app, "approved", adminNotes);
     setShowApproveModal(null);
     setViewing(null);
-    alert(
-      `✓ ${app.fullName} added to staff as ${approveForm.type.replace("_", "/")} and application marked approved.`,
+    toast.success(
+      `${app.fullName} added to staff as ${approveForm.type.replace("_", "/")} and application marked approved.`,
     );
   };
 
-  const reject = (app) => {
-    const notes = prompt(
-      `Reason for rejecting ${app.fullName}'s application? (optional)`,
-    );
+  const reject = async (app) => {
+    const notes = await showConfirm({
+      title: `Reject ${app.fullName}'s application?`,
+      type: "warning",
+      confirmLabel: "Reject",
+      input: { label: "Reason (optional)", placeholder: "e.g. No valid badge" },
+    });
     if (notes === null) return; // cancelled
     updateStatus(app, "rejected", notes);
     setViewing(null);
+    toast.success("Application rejected.");
   };
 
   const printApplication = (app) => {
@@ -231,19 +238,20 @@ ${section(
     if (win) {
       win.document.write(html);
       win.document.close();
-    } else alert("Pop-up blocked — please allow pop-ups for this site.");
+    } else toast.error("Pop-up blocked — please allow pop-ups for this site.");
   };
 
   const af = (k) => (e) =>
     setApproveForm((p) => ({ ...p, [k]: e.target.value }));
 
-  const del = (app) => {
-    if (
-      !confirm(
-        `Permanently delete ${app.fullName}'s application? This cannot be undone.`,
-      )
-    )
-      return;
+  const del = async (app) => {
+    const yes = await showConfirm({
+      title: `Delete ${app.fullName}'s application?`,
+      message: "It will be permanently deleted. This can't be undone.",
+      type: "danger",
+      confirmLabel: "Delete",
+    });
+    if (!yes) return;
     setApplications(applications.filter((a) => a.id !== app.id));
     if (viewing?.id === app.id) setViewing(null);
   };

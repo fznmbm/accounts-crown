@@ -1,3 +1,4 @@
+import { useState } from "react";
 import Modal, { ModalFooter } from "./Modal";
 
 const TYPE_CONFIG = {
@@ -30,8 +31,15 @@ export default function ConfirmModal({
   cancelLabel = "Cancel",
   onConfirm,
   onCancel,
+  input = null,
 }) {
   const config = TYPE_CONFIG[type] || TYPE_CONFIG.danger;
+  // Optional text box or dropdown — B-28 replaces the browser's prompt()
+  const [value, setValue] = useState(
+    input?.defaultValue ?? input?.options?.[0]?.value ?? "",
+  );
+  const blocked = input?.required && !String(value).trim();
+  const confirm = () => !blocked && onConfirm(input ? value : true);
 
   return (
     <Modal title="" onClose={onCancel} size="sm">
@@ -50,13 +58,49 @@ export default function ConfirmModal({
               {message}
             </p>
           )}
+          {input && (
+            <div className="mt-3">
+              {input.label && (
+                <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">
+                  {input.label}
+                </label>
+              )}
+              {input.options ? (
+                <select
+                  className="input w-full"
+                  value={value}
+                  onChange={(e) => setValue(e.target.value)}
+                  autoFocus
+                >
+                  {input.options.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <textarea
+                  className="input w-full"
+                  rows={input.rows || 2}
+                  value={value}
+                  placeholder={input.placeholder || ""}
+                  onChange={(e) => setValue(e.target.value)}
+                  autoFocus
+                />
+              )}
+            </div>
+          )}
         </div>
       </div>
       <ModalFooter>
         <button className="btn-secondary" onClick={onCancel}>
           {cancelLabel}
         </button>
-        <button className={config.btnClass} onClick={onConfirm}>
+        <button
+          className={config.btnClass}
+          onClick={confirm}
+          disabled={blocked}
+        >
           {confirmLabel}
         </button>
       </ModalFooter>

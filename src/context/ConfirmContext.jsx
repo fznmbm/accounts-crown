@@ -13,6 +13,7 @@ export function ConfirmProvider({ children }) {
       type = "danger",
       confirmLabel = "Confirm",
       cancelLabel = "Cancel",
+      input = null,
     }) =>
       new Promise((resolve) => {
         setState({
@@ -21,13 +22,16 @@ export function ConfirmProvider({ children }) {
           type,
           confirmLabel,
           cancelLabel,
-          onConfirm: () => {
+          input,
+          // With an input it resolves to the text (or null on cancel),
+          // otherwise to true / false as before.
+          onConfirm: (value) => {
             setState(null);
-            resolve(true);
+            resolve(input ? value : true);
           },
           onCancel: () => {
             setState(null);
-            resolve(false);
+            resolve(input ? null : false);
           },
         });
       }),

@@ -7,6 +7,7 @@ import Badge from "../components/Badge";
 import EmptyState from "../components/EmptyState";
 import { uid, fmtD } from "../lib/utils";
 import { toast } from "sonner";
+import { useConfirm } from "../context/ConfirmContext";
 import DocumentUploader from "../components/DocumentUploader";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"];
@@ -52,6 +53,7 @@ export default function Children() {
   const { routeId } = useParams();
   const navigate = useNavigate();
   const { routes, pupils, setPupils } = useApp();
+  const showConfirm = useConfirm();
 
   const route = routes.find((r) => r.id === routeId);
 
@@ -118,9 +120,17 @@ export default function Children() {
     close();
   };
 
-  const del = (id) => {
-    if (confirm("Remove this child from the route?"))
-      setPupils(pupils.filter((p) => p.id !== id));
+  const del = async (id) => {
+    const child = pupils.find((p) => p.id === id);
+    const yes = await showConfirm({
+      title: `Remove ${child ? `${child.firstName} ${child.lastName}` : "this child"}?`,
+      message: "They'll be removed from the route and the children list.",
+      type: "danger",
+      confirmLabel: "Remove",
+    });
+    if (!yes) return;
+    setPupils(pupils.filter((p) => p.id !== id));
+    toast.success("Child removed.");
   };
 
   const toggleDay = (day) => {

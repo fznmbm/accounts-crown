@@ -1,4 +1,5 @@
 import { useState, useRef } from "react";
+import { useConfirm } from "../context/ConfirmContext";
 import { useApp } from "../context/AppContext";
 
 // ── Cloudinary upload ─────────────────────────────────────────────────────────
@@ -70,6 +71,7 @@ export default function DocumentUploader({
   compact = false,
 }) {
   const { settings } = useApp();
+  const showConfirm = useConfirm();
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState("");
@@ -120,9 +122,14 @@ export default function DocumentUploader({
     if (inputRef.current) inputRef.current.value = "";
   };
 
-  const handleDelete = (index) => {
-    if (!confirm(`Remove "${getFileName(documents[index])}"?`)) return;
-    onChange(documents.filter((_, i) => i !== index));
+  const handleDelete = async (index) => {
+    const yes = await showConfirm({
+      title: `Remove "${getFileName(documents[index])}"?`,
+      message: "The file will be removed from this record.",
+      type: "danger",
+      confirmLabel: "Remove",
+    });
+    if (yes) onChange(documents.filter((_, i) => i !== index));
   };
 
   if (compact) {
