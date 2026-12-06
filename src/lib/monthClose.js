@@ -6,7 +6,8 @@
 //
 // Steps (agreed in the audit plan, 30 Nov 2026):
 //  1 Attendance        every active route has a register (never August)
-//  2 Allocations       every route that ran has an allocation
+//  2 Allocations       every route that ran has one allocation, in step
+//                      with attendance (no duplicates, nothing out of date)
 //  3 WSCC invoices     nothing worked-but-not-invoiced (holds allowed, listed)
 //  4 Submissions       nobody to chase, nothing left to record
 //  5 Reconcile         submissions match allocations (within £1)
@@ -19,6 +20,11 @@ import { getInvoiceGaps, HOLD_REASONS } from "./invoiceGaps";
 import { getExpectedSubmissions, getPayables } from "./monthStatus";
 import { getMonthMoney } from "./money";
 import { notesFor, pk } from "./notes";
+import {
+  calcAllocation,
+  routeMonthRecords,
+  allocationDrift,
+} from "./allocationCalc";
 
 const DAY = 86400000;
 
@@ -150,26 +156,64 @@ export function getMonthClose({
       { label: "Open allocations", to: "/allocations" },
     ),
   );
+
+  // One allocation per route, in step with the attendance register
+  const monthAllocs = allocations.filter((a) => a.month === m && a.year === y);
+  const allocCount = (r) =>
+    monthAllocs.filter((a) => a.routeId === r.id).length;
+  const isStale = (r) => {
+    const a = monthAllocs.find((x) => x.routeId === r.id);
+    if (!a) return false;
+    const calc = calcAllocation({
+      route: r,
+      records: routeMonthRecords(attendance, r, m, y),
+      staff,
+      month: m,
+      year: y,
+    });
+    return !!calc && allocationDrift(a, calc).length > 0;
+  };
+  const allocProblem = (c) =>
+    !hasAlloc(c.route)
+      ? "no allocation"
+      : allocCount(c.route) > 1
+        ? `${allocCount(c.route)} allocations (duplicate)`
+        : isStale(c.route)
+          ? "allocation out of date with attendance"
+          : null;
+  const problems = new Map(ran.map((c) => [c.route.id, allocProblem(c)]));
+  ran
+    .filter((c) => hasAlloc(c.route) && problems.get(c.route.id))
+    .forEach((c) =>
+      add(
+        "allocations",
+        `${routeName(c.route)} — ${problems.get(c.route.id)}`,
+        allocCount(c.route) > 1
+          ? { label: "Open allocations", to: "/allocations" }
+          : { label: "Update on Attendance", to: "/attendance" },
+      ),
+    );
+  const okCount = ran.filter((c) => !problems.get(c.route.id)).length;
   const s2 = step(
     "allocations",
     "Allocations",
     "/allocations",
-    ran.length - unallocated.length,
+    okCount,
     ran.length,
     {
-      detail: `${ran.length - unallocated.length} / ${ran.length} routes that ran are allocated`,
+      detail: `${okCount} / ${ran.length} routes that ran are allocated and up to date`,
     },
   );
 
   s2.items = ran.map((c) =>
-    hasAlloc(c.route)
+    problems.get(c.route.id)
       ? {
-          state: "ok",
-          text: `${routeName(c.route)} — ran ${c.days} days, allocated`,
+          state: "bad",
+          text: `${routeName(c.route)} — ran ${c.days} days, ${problems.get(c.route.id)}`,
         }
       : {
-          state: "bad",
-          text: `${routeName(c.route)} — ran ${c.days} days, no allocation`,
+          state: "ok",
+          text: `${routeName(c.route)} — ran ${c.days} days, allocated`,
         },
   );
 
