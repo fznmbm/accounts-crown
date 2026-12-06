@@ -39,6 +39,10 @@ export default function Staff() {
     setPortalTokens,
     staffLicences,
     staffTraining,
+    attendance = [],
+    submissions = [],
+    staffCharges = [],
+    routes = [],
   } = useApp();
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -129,35 +133,82 @@ export default function Staff() {
 
   const del = async (id) => {
     const s = staff.find((x) => x.id === id);
-    const payCount = payments.filter((p) => p.staffId === id).length;
-    const allocCount = allocations.filter(
-      (a) =>
-        a.regularStaffId === id ||
-        a.coverEntries?.some((c) => c.staffId === id) ||
-        a.tempStaffId === id,
-    ).length;
-    const warnings = [];
-    if (allocCount > 0)
-      warnings.push(
-        `${allocCount} allocation${allocCount !== 1 ? "s" : ""} reference this staff member.`,
-      );
-    if (payCount > 0)
-      warnings.push(
-        `${payCount} payment${payCount !== 1 ? "s" : ""} will become unlinked.`,
-      );
-    const message =
-      warnings.length > 0
-        ? `${warnings.join(" ")} Their history will remain but show as unknown staff.`
-        : "This staff member will be permanently removed.";
+    if (!s) return;
+
+    // B-23: someone with history can't be deleted — their attendance,
+    // allocations, payments and invoices would show as unknown staff.
+    const count = (n, word) => (n ? `${n} ${word}${n !== 1 ? "s" : ""}` : "");
+    const history = [
+      count(
+        attendance.filter((a) =>
+          [
+            a.driverId,
+            a.paId,
+            a.amDriverId,
+            a.pmDriverId,
+            a.amPaId,
+            a.pmPaId,
+          ].includes(id),
+        ).length,
+        "attendance day",
+      ),
+      count(
+        allocations.filter(
+          (a) =>
+            a.regularStaffId === id ||
+            a.paStaffId === id ||
+            a.tempStaffId === id ||
+            a.coverEntries?.some((c) => c.staffId === id),
+        ).length,
+        "allocation",
+      ),
+      count(payments.filter((p) => p.staffId === id).length, "payment"),
+      count(submissions.filter((x) => x.staffId === id).length, "invoice"),
+      count(staffCharges.filter((c) => c.staffId === id).length, "charge"),
+    ].filter(Boolean);
+    const onRoutes = routes
+      .filter(
+        (r) => r.active && (r.primaryDriverId === id || r.primaryPAId === id),
+      )
+      .map((r) => r.number);
+    const routeNote = onRoutes.length
+      ? ` They're still the regular on route${onRoutes.length !== 1 ? "s" : ""} ${onRoutes.join(", ")} — pick someone new on Routes.`
+      : "";
+
+    if (history.length) {
+      const isActive = s.status === "active" || !s.status;
+      const yes = await showConfirm({
+        title: `${s.name} has history — mark as left instead?`,
+        message: `They have ${history.join(", ")}. Deleting would leave those showing as unknown staff. Marking them as left sets them to Inactive and keeps everything already recorded.${isActive ? "" : " They're already inactive."}${routeNote}`,
+        type: "warning",
+        confirmLabel: isActive ? "Mark as left" : "OK",
+      });
+      if (yes && isActive) {
+        setStaff(
+          staff.map((x) => (x.id === id ? { ...x, status: "inactive" } : x)),
+          { action: "update", id, label: `${s.name} marked as left` },
+        );
+        toast.success(`${s.name} marked as left.`);
+      }
+      return;
+    }
+
     const confirmed = await showConfirm({
-      title: `Remove ${s?.name}?`,
-      message,
+      title: `Remove ${s.name}?`,
+      message: `This staff member will be permanently removed.${routeNote}`,
       type: "danger",
       confirmLabel: "Remove",
     });
     if (confirmed) {
-      setStaff(staff.filter((x) => x.id !== id));
-      toast.success(`${s?.name} removed.`);
+      setStaff(
+        staff.filter((x) => x.id !== id),
+        {
+          action: "delete",
+          id,
+          label: s.name,
+        },
+      );
+      toast.success(`${s.name} removed.`);
     }
   };
   const totalPaid = (id) =>
