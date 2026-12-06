@@ -408,9 +408,22 @@ export default function Invoices() {
     openEdit(revised);
   };
 
-  const saveManual = () => {
+  const saveManual = async () => {
     const errs = {};
     if (!form.invoiceNumber?.trim()) errs.invoiceNumber = "Required";
+    // B-19: an invoice number can only be used once
+    const number = form.invoiceNumber?.trim().toLowerCase();
+    if (
+      number &&
+      invoices.some(
+        (x) =>
+          x.id !== editing?.id &&
+          String(x.invoiceNumber || "")
+            .trim()
+            .toLowerCase() === number,
+      )
+    )
+      errs.invoiceNumber = `Invoice #${form.invoiceNumber.trim()} already exists`;
     if (!form.routeNumber?.trim()) errs.routeNumber = "Required";
     if (!form.total || isNaN(form.total) || Number(form.total) <= 0)
       errs.total = "Enter a valid amount";
@@ -436,6 +449,28 @@ export default function Invoices() {
       return;
     }
     setFormErrors({});
+    // B-19: a second invoice for the same route and month is usually a
+    // mistake (income and VAT counted twice) — ask first
+    if (form.type !== "credit_note") {
+      const same = invoices.find(
+        (x) =>
+          x.id !== editing?.id &&
+          !x.isRevised &&
+          x.type !== "credit_note" &&
+          cleanNum(x.routeNumber) === cleanNum(form.routeNumber) &&
+          x.month === parseInt(form.month) &&
+          x.year === parseInt(form.year),
+      );
+      if (same) {
+        const yes = await showConfirm({
+          title: `Route ${cleanNum(form.routeNumber)} already has a ${MONTHS[parseInt(form.month)]} invoice`,
+          message: `Invoice #${same.invoiceNumber} (${fmt(same.total)}) is already recorded for this route and month. Only save this one if it's a separate charge, such as extra runs — to change the amount, edit or revise #${same.invoiceNumber} instead.`,
+          type: "warning",
+          confirmLabel: "Save anyway",
+        });
+        if (!yes) return;
+      }
+    }
     const { receivedDate, ...formFields } = form;
     const record = {
       id: editing?.id || uid(),
