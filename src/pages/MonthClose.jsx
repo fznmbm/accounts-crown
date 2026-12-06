@@ -58,6 +58,7 @@ export default function MonthClose() {
   const {
     routes = [],
     attendance = [],
+    holidays = [],
     allocations = [],
     invoices = [],
     invoiceHolds = [],
@@ -110,6 +111,7 @@ export default function MonthClose() {
   const data = {
     routes,
     attendance,
+    holidays,
     allocations,
     invoices,
     invoiceHolds,

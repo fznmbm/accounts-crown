@@ -24,6 +24,7 @@ import {
   calcAllocation,
   routeMonthRecords,
   allocationDrift,
+  holidayRuns,
 } from "./allocationCalc";
 
 const DAY = 86400000;
@@ -63,6 +64,7 @@ export function getMonthClose({
   year,
   routes = [],
   attendance = [],
+  holidays = [],
   allocations = [],
   invoices = [],
   invoiceHolds = [],
@@ -129,6 +131,26 @@ export function getMonthClose({
             detail: `${activeCells.length - noRegister.length} / ${activeCells.length} routes have a register`,
           },
         );
+
+  // Days recorded as run on a holiday (B-25) — listed, not blocking: a route
+  // can genuinely run on a day that's a holiday for others
+  const hol = holidayRuns(attendance, holidays, m, y);
+  if (hol.length)
+    add(
+      "attendance",
+      `${hol.length} day${hol.length === 1 ? "" : "s"} recorded as run on a holiday (${[
+        ...new Set(
+          hol.map((a) =>
+            routeName(
+              routes.find((r) => r.id === a.routeId) || { number: "?" },
+            ),
+          ),
+        ),
+      ].join(", ")}) — check they really ran`,
+      { label: "Open attendance", to: "/attendance" },
+      "info",
+      "holiday_runs",
+    );
 
   s1.items = activeCells.map((c) =>
     c.status === "no_register"

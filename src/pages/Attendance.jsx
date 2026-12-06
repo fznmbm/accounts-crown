@@ -22,6 +22,7 @@ import {
   routeMonthRecords,
   allocationDrift,
   updateAllocation,
+  holidayRuns,
 } from "../lib/allocationCalc";
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri"];
@@ -1018,6 +1019,28 @@ export default function Attendance() {
       year,
     ],
   );
+  // ── Days recorded as run on a holiday (B-25) ────────────────────────────
+  const onHoliday = useMemo(
+    () => holidayRuns(attendance, holidays, month, year),
+    [attendance, holidays, month, year],
+  );
+  const holidayKey = onHoliday.map((a) => a.id).join("|");
+  const [holidayHidden, setHolidayHidden] = useState("");
+  const clearHolidayRuns = async () => {
+    const yes = await showConfirm({
+      title: `Clear ${onHoliday.length} day${onHoliday.length !== 1 ? "s" : ""} on holidays?`,
+      message:
+        "These days are marked as holidays but recorded as run. They'll be removed from the register; then update the allocations from the bar.",
+      type: "warning",
+      confirmLabel: "Clear days",
+    });
+    if (!yes) return;
+    const ids = onHoliday.map((a) => a.id);
+    setAttendance(attendance.filter((a) => !ids.includes(a.id)));
+    await deleteAttendanceRecords(ids);
+    toast.success(`${ids.length} day${ids.length !== 1 ? "s" : ""} cleared.`);
+  };
+
   // "Not now" hides the bar until the register changes again
   const staleKey = stale
     .map((x) => `${x.alloc.id}:${x.drift.map((d) => d.to).join(",")}`)
@@ -1391,6 +1414,48 @@ export default function Attendance() {
       <div className="flex flex-1 overflow-hidden">
         {/* ── Main grid ── */}
         <div className="flex-1 overflow-auto">
+          {onHoliday.length > 0 && holidayHidden !== holidayKey && (
+            <div className="m-3 sm:m-4 rounded-xl border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-900/20 p-3 sm:p-4">
+              <p className="text-sm font-semibold text-red-900 dark:text-red-200">
+                ⚠ {onHoliday.length} day
+                {onHoliday.length !== 1 ? "s are" : " is"} recorded as run on a
+                holiday
+              </p>
+              <p className="text-xs text-gray-700 dark:text-gray-300 mt-1">
+                {[...new Set(onHoliday.map((a) => a.date))]
+                  .sort()
+                  .map((d) => {
+                    const routesOn = onHoliday
+                      .filter((a) => a.date === d)
+                      .map((a) =>
+                        cleanNum(
+                          routes.find((r) => r.id === a.routeId)?.number || "?",
+                        ),
+                      );
+                    return `${new Date(d).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })} (${getHolidayLabel(new Date(d)) || "holiday"}): Route ${routesOn.join(", ")}`;
+                  })
+                  .join(" · ")}
+              </p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                Usually the holiday was added after the register was filled.
+                These days are counted in allocations and invoices.
+              </p>
+              <div className="flex flex-wrap gap-2 mt-2">
+                <button
+                  className="btn-secondary text-sm"
+                  onClick={clearHolidayRuns}
+                >
+                  Clear these days
+                </button>
+                <button
+                  className="btn-ghost text-sm"
+                  onClick={() => setHolidayHidden(holidayKey)}
+                >
+                  Keep — they did run
+                </button>
+              </div>
+            </div>
+          )}
           {stale.length > 0 && staleHidden !== staleKey && (
             <div className="m-3 sm:m-4 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 p-3 sm:p-4">
               <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">

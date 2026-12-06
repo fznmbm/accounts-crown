@@ -361,3 +361,18 @@ export function updateAllocation(existing, calc) {
     hasRateSplit: existing.hasRateSplit || calc.hasRateSplit,
   };
 }
+
+// ── Days recorded as run on a holiday (B-25) ────────────────────────────────
+// A holiday added after the register was filled leaves "ran" days on it, and
+// allocations and invoices then include them. Returns those records.
+export const holidayRuns = (attendance, holidays, month, year) =>
+  attendance.filter(
+    (a) =>
+      a.month === month &&
+      a.year === year &&
+      a.status !== "no_run" &&
+      holidays.some(
+        (h) =>
+          h.date === a.date && (h.allRoutes || h.routeIds?.includes(a.routeId)),
+      ),
+  );
