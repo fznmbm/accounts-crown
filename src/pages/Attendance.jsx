@@ -23,6 +23,7 @@ import {
   allocationDrift,
   updateAllocation,
   holidayRuns,
+  lostHolidayDays,
 } from "../lib/allocationCalc";
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri"];
@@ -1019,26 +1020,145 @@ export default function Attendance() {
       year,
     ],
   );
-  // ── Days recorded as run on a holiday (B-25) ────────────────────────────
+  // ── Register vs Holiday Calendar (B-25) ─────────────────────────────────
+  // The Holiday Calendar decides which days are holidays. Two ways the
+  // register can disagree: a holiday added after the day was marked as run,
+  // or a holiday deleted after the day was marked "no run (holiday)".
+  const holidayFor = (dateStr, routeId) =>
+    holidays.find(
+      (h) =>
+        h.date === dateStr && (h.allRoutes || h.routeIds?.includes(routeId)),
+    );
+  const routesWithAlloc = (recs) =>
+    [...new Set(recs.map((a) => a.routeId))].filter((rid) =>
+      allocations.some(
+        (x) => x.routeId === rid && x.month === month && x.year === year,
+      ),
+    ).length;
+  const dayList = (recs, withLabel) =>
+    [...new Set(recs.map((a) => a.date))]
+      .sort()
+      .map((d) => {
+        const nums = recs
+          .filter((a) => a.date === d)
+          .map((a) =>
+            cleanNum(routes.find((r) => r.id === a.routeId)?.number || "?"),
+          );
+        const day = new Date(d).toLocaleDateString("en-GB", {
+          weekday: "short",
+          day: "numeric",
+          month: "short",
+        });
+        const label = withLabel
+          ? ` (${getHolidayLabel(new Date(d)) || "holiday"})`
+          : "";
+        return `${day}${label}: Route ${nums.join(", ")}`;
+      })
+      .join(" · ");
+
+  // 1. Recorded as run on a holiday → mark as holiday (no run), as Fill
+  //    month would have
   const onHoliday = useMemo(
     () => holidayRuns(attendance, holidays, month, year),
     [attendance, holidays, month, year],
   );
   const holidayKey = onHoliday.map((a) => a.id).join("|");
   const [holidayHidden, setHolidayHidden] = useState("");
-  const clearHolidayRuns = async () => {
+  const markHolidayNoRun = async () => {
+    const withAlloc = routesWithAlloc(onHoliday);
     const yes = await showConfirm({
-      title: `Clear ${onHoliday.length} day${onHoliday.length !== 1 ? "s" : ""} on holidays?`,
-      message:
-        "These days are marked as holidays but recorded as run. They'll be removed from the register; then update the allocations from the bar.",
+      title: `Mark ${onHoliday.length} day${onHoliday.length !== 1 ? "s" : ""} as holiday (no run)?`,
+      message: `They'll show as no run for the holiday, the same as Fill month does.${withAlloc ? " The allocation will then be out of date — update it from the amber bar." : ""}`,
       type: "warning",
-      confirmLabel: "Clear days",
+      confirmLabel: "Mark as holiday",
     });
     if (!yes) return;
-    const ids = onHoliday.map((a) => a.id);
-    setAttendance(attendance.filter((a) => !ids.includes(a.id)));
-    await deleteAttendanceRecords(ids);
-    toast.success(`${ids.length} day${ids.length !== 1 ? "s" : ""} cleared.`);
+    const ids = new Set(onHoliday.map((a) => a.id));
+    setAttendance(
+      attendance.map((a) => {
+        if (!ids.has(a.id)) return a;
+        const type = holidayFor(a.date, a.routeId)?.type;
+        return {
+          ...a,
+          status: "no_run",
+          daysValue: 0,
+          driverId: "",
+          driverName: "",
+          isCoverDriver: false,
+          isSplitRun: false,
+          isExternalDriver: false,
+          externalDriverName: "",
+          isExternalPA: false,
+          externalPAName: "",
+          amDriverId: null,
+          amDriverName: null,
+          pmDriverId: null,
+          pmDriverName: null,
+          amPaId: null,
+          amPaName: null,
+          pmPaId: null,
+          pmPaName: null,
+          paId: "",
+          paName: "",
+          isCoverPA: false,
+          childrenAttendance: [],
+          noRunReason:
+            type === "bank_holiday" || type === "inset_day"
+              ? type
+              : "school_holiday",
+        };
+      }),
+    );
+    toast.success(
+      `${ids.size} day${ids.size !== 1 ? "s" : ""} marked as holiday.`,
+    );
+  };
+
+  // 2. Marked "no run (holiday)" but the holiday is no longer in the calendar
+  //    → mark as run with the route's regular driver and PA
+  const lostHoliday = useMemo(
+    () => lostHolidayDays(attendance, holidays, month, year),
+    [attendance, holidays, month, year],
+  );
+  const lostKey = lostHoliday.map((a) => a.id).join("|");
+  const [lostHidden, setLostHidden] = useState("");
+  const markLostAsRun = async () => {
+    const withAlloc = routesWithAlloc(lostHoliday);
+    const yes = await showConfirm({
+      title: `Mark ${lostHoliday.length} day${lostHoliday.length !== 1 ? "s" : ""} as run?`,
+      message: `Each route's regular driver and PA are filled in, the same as Fill month does — change any that were different.${withAlloc ? " The allocation will then be out of date — update it from the amber bar." : ""}`,
+      type: "info",
+      confirmLabel: "Mark as run",
+    });
+    if (!yes) return;
+    const ids = new Set(lostHoliday.map((a) => a.id));
+    setAttendance(
+      attendance.map((a) => {
+        if (!ids.has(a.id)) return a;
+        const r = routes.find((x) => x.id === a.routeId) || {};
+        const driver = staff.find((x) => x.id === r.primaryDriverId);
+        const pa = staff.find((x) => x.id === r.primaryPAId);
+        return {
+          ...a,
+          status: "ran",
+          daysValue: 1,
+          driverId: r.primaryDriverId || "",
+          driverName: driver?.name || "",
+          paId: r.primaryPAId || "",
+          paName: pa?.name || "",
+          childrenAttendance: pupils
+            .filter((p) => p.routeId === r.id && p.status === "active")
+            .map((p) => ({
+              childId: p.id,
+              name: `${p.firstName} ${p.lastName}`,
+              attended: true,
+              absenceReason: "",
+            })),
+          noRunReason: "",
+        };
+      }),
+    );
+    toast.success(`${ids.size} day${ids.size !== 1 ? "s" : ""} marked as run.`);
   };
 
   // "Not now" hides the bar until the register changes again
@@ -1422,19 +1542,7 @@ export default function Attendance() {
                 holiday
               </p>
               <p className="text-xs text-gray-700 dark:text-gray-300 mt-1">
-                {[...new Set(onHoliday.map((a) => a.date))]
-                  .sort()
-                  .map((d) => {
-                    const routesOn = onHoliday
-                      .filter((a) => a.date === d)
-                      .map((a) =>
-                        cleanNum(
-                          routes.find((r) => r.id === a.routeId)?.number || "?",
-                        ),
-                      );
-                    return `${new Date(d).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })} (${getHolidayLabel(new Date(d)) || "holiday"}): Route ${routesOn.join(", ")}`;
-                  })
-                  .join(" · ")}
+                {dayList(onHoliday, true)}
               </p>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                 Usually the holiday was added after the register was filled.
@@ -1443,15 +1551,45 @@ export default function Attendance() {
               <div className="flex flex-wrap gap-2 mt-2">
                 <button
                   className="btn-secondary text-sm"
-                  onClick={clearHolidayRuns}
+                  onClick={markHolidayNoRun}
                 >
-                  Clear these days
+                  Mark as holiday (no run)
                 </button>
                 <button
                   className="btn-ghost text-sm"
                   onClick={() => setHolidayHidden(holidayKey)}
                 >
                   Keep — they did run
+                </button>
+              </div>
+            </div>
+          )}
+          {lostHoliday.length > 0 && lostHidden !== lostKey && (
+            <div className="m-3 sm:m-4 rounded-xl border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-900/20 p-3 sm:p-4">
+              <p className="text-sm font-semibold text-red-900 dark:text-red-200">
+                ⚠ {lostHoliday.length} day
+                {lostHoliday.length !== 1 ? "s are" : " is"} marked as holiday,
+                but the holiday is no longer in the calendar
+              </p>
+              <p className="text-xs text-gray-700 dark:text-gray-300 mt-1">
+                {dayList(lostHoliday, false)}
+              </p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                Usually the holiday was deleted after the register was filled.
+                These days aren&apos;t counted in allocations or invoices.
+              </p>
+              <div className="flex flex-wrap gap-2 mt-2">
+                <button
+                  className="btn-secondary text-sm"
+                  onClick={markLostAsRun}
+                >
+                  Mark as run
+                </button>
+                <button
+                  className="btn-ghost text-sm"
+                  onClick={() => setLostHidden(lostKey)}
+                >
+                  Leave as no run
                 </button>
               </div>
             </div>

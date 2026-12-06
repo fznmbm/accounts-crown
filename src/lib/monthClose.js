@@ -25,6 +25,7 @@ import {
   routeMonthRecords,
   allocationDrift,
   holidayRuns,
+  lostHolidayDays,
 } from "./allocationCalc";
 
 const DAY = 86400000;
@@ -150,6 +151,25 @@ export function getMonthClose({
       { label: "Open attendance", to: "/attendance" },
       "info",
       "holiday_runs",
+    );
+
+  // …and the reverse: a holiday deleted after the day was marked no run
+  const lost = lostHolidayDays(attendance, holidays, m, y);
+  if (lost.length)
+    add(
+      "attendance",
+      `${lost.length} day${lost.length === 1 ? "" : "s"} marked as holiday but no longer in the Holiday Calendar (${[
+        ...new Set(
+          lost.map((a) =>
+            routeName(
+              routes.find((r) => r.id === a.routeId) || { number: "?" },
+            ),
+          ),
+        ),
+      ].join(", ")}) — check whether they ran`,
+      { label: "Open attendance", to: "/attendance" },
+      "info",
+      "holiday_lost",
     );
 
   s1.items = activeCells.map((c) =>

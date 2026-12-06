@@ -85,7 +85,47 @@ const EMPTY = {
 };
 
 export default function HolidayCalendar() {
-  const { holidays, setHolidays, routes } = useApp();
+  const { holidays, setHolidays, routes, attendance = [] } = useApp();
+
+  // B-25: when a holiday is added or deleted on a day the register already
+  // covers, say so — Attendance then offers the fix
+  const applies = (h, a) =>
+    h.date === a.date && (h.allRoutes || h.routeIds?.includes(a.routeId));
+  const registerNote = (recs, added) => {
+    const hits = attendance.filter(
+      (a) =>
+        recs.some((h) => applies(h, a)) &&
+        (added
+          ? a.status !== "no_run"
+          : a.status === "no_run" &&
+            ["bank_holiday", "school_holiday", "inset_day"].includes(
+              a.noRunReason,
+            )),
+    );
+    if (!hits.length) return;
+    const nums = [
+      ...new Set(
+        hits.map((a) => routes.find((r) => r.id === a.routeId)?.number || "?"),
+      ),
+    ];
+    const first = hits[0];
+    toast.warning(
+      added
+        ? `Route ${nums.join(", ")} already has ${hits.length} day${hits.length !== 1 ? "s" : ""} marked as run on this holiday. Open Attendance to mark ${hits.length !== 1 ? "them" : "it"} as holiday.`
+        : `Route ${nums.join(", ")} has ${hits.length} day${hits.length !== 1 ? "s" : ""} marked as holiday (no run) on this date. Open Attendance to mark ${hits.length !== 1 ? "them" : "it"} as run if ${hits.length !== 1 ? "they" : "it"} ran.`,
+      {
+        duration: 10000,
+        action: {
+          label: "Open Attendance",
+          onClick: () => {
+            localStorage.setItem("att_month", String(first.month));
+            localStorage.setItem("att_year", String(first.year));
+            window.location.assign("/attendance");
+          },
+        },
+      },
+    );
+  };
 
   const [month, setMonth] = useState(() => {
     const s = localStorage.getItem("hol_month");
@@ -199,6 +239,7 @@ export default function HolidayCalendar() {
         toast.success(
           `${newRecords.length} non-working day${newRecords.length !== 1 ? "s" : ""} added.`,
         );
+        registerNote(newRecords, true);
         close();
       }
       return;
@@ -226,6 +267,7 @@ export default function HolidayCalendar() {
         ? holidays.map((h) => (h.id === editing.id ? record : h))
         : [...holidays, record],
     );
+    registerNote([record], true);
     close();
   };
 
@@ -237,8 +279,11 @@ export default function HolidayCalendar() {
       confirmLabel: "Remove",
     });
     if (confirmed) {
+      const gone = holidays.find((h) => h.id === id);
       setHolidays(holidays.filter((h) => h.id !== id));
       toast.success("Holiday removed.");
+      if (gone) registerNote([gone], false);
+      if (editing?.id === id) close();
     }
   };
 
@@ -826,6 +871,14 @@ export default function HolidayCalendar() {
           </div>
 
           <ModalFooter>
+            {editing && (
+              <button
+                className="btn-ghost text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 mr-auto"
+                onClick={() => del(editing.id)}
+              >
+                Delete
+              </button>
+            )}
             <button className="btn-secondary" onClick={close}>
               Cancel
             </button>

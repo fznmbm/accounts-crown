@@ -376,3 +376,19 @@ export const holidayRuns = (attendance, holidays, month, year) =>
           h.date === a.date && (h.allRoutes || h.routeIds?.includes(a.routeId)),
       ),
   );
+
+// Days marked "no run (holiday)" whose holiday is no longer in the calendar
+// (deleted after the register was filled) — they don't count as run.
+export const HOLIDAY_NO_RUN = ["bank_holiday", "school_holiday", "inset_day"];
+export const lostHolidayDays = (attendance, holidays, month, year) =>
+  attendance.filter(
+    (a) =>
+      a.month === month &&
+      a.year === year &&
+      a.status === "no_run" &&
+      HOLIDAY_NO_RUN.includes(a.noRunReason) &&
+      !holidays.some(
+        (h) =>
+          h.date === a.date && (h.allRoutes || h.routeIds?.includes(a.routeId)),
+      ),
+  );
