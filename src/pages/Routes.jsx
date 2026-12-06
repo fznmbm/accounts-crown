@@ -47,6 +47,8 @@ export default function Routes() {
     setAllocations,
     attendance = [],
     monthCloses = [],
+    invoices = [],
+    pupils = [],
   } = useApp();
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -313,14 +315,60 @@ export default function Routes() {
 
   const del = async (id) => {
     const route = routes.find((r) => r.id === id);
+    if (!route) return;
+    const name = `Route ${cleanNum(route.number || "")}`;
+
+    // B-20: a route with history can't be deleted — its attendance,
+    // allocations and invoices would point at nothing. Make it inactive.
+    const count = (n, word) => (n ? `${n} ${word}${n !== 1 ? "s" : ""}` : "");
+    const history = [
+      count(
+        attendance.filter((a) => a.routeId === id).length,
+        "attendance day",
+      ),
+      count(allocations.filter((a) => a.routeId === id).length, "allocation"),
+      count(
+        invoices.filter(
+          (i) => cleanNum(i.routeNumber) === cleanNum(route.number),
+        ).length,
+        "invoice",
+      ),
+    ].filter(Boolean);
+    if (history.length) {
+      const yes = await showConfirm({
+        title: `${name} has history — make it inactive instead?`,
+        message: `It has ${history.join(", ")}. Deleting would leave those pointing at a route that no longer exists. Making it inactive hides it from new months, the register and Fill month, and keeps everything that's already recorded.${route.active ? "" : " It's already inactive."}`,
+        type: "warning",
+        confirmLabel: route.active ? "Make inactive" : "OK",
+      });
+      if (yes && route.active) {
+        setRoutes(
+          routes.map((r) => (r.id === id ? { ...r, active: false } : r)),
+          { action: "update", id, label: `${name} made inactive` },
+        );
+        toast.success(`${name} is now inactive.`);
+      }
+      return;
+    }
+
+    const onRoute = pupils.filter(
+      (p) => p.routeId === id && p.status === "active",
+    );
     const confirmed = await showConfirm({
-      title: `Delete Route ${cleanNum(route?.number || "")}?`,
-      message: `${route?.name || ""} will be permanently removed.`,
+      title: `Delete ${name}?`,
+      message: `${route.name || ""} will be permanently removed.${onRoute.length ? ` ${onRoute.length} child${onRoute.length !== 1 ? "ren are" : " is"} assigned to it and will need a new route.` : ""}`,
       type: "danger",
       confirmLabel: "Delete",
     });
     if (confirmed) {
-      setRoutes(routes.filter((r) => r.id !== id));
+      setRoutes(
+        routes.filter((r) => r.id !== id),
+        {
+          action: "delete",
+          id,
+          label: name,
+        },
+      );
       toast.success("Route deleted.");
     }
   };
