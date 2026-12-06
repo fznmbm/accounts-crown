@@ -8,6 +8,7 @@ import EmptyState from "../components/EmptyState";
 import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
 import { uid, fmt, cleanNum, MONTHS_SHORT } from "../lib/utils";
+import { calcAllocation, routeMonthRecords } from "../lib/allocationCalc";
 import DocumentUploader from "../components/DocumentUploader";
 import NoteCount from "../components/NoteCount";
 
@@ -42,6 +43,10 @@ export default function Routes() {
     staffLicences,
     staffTraining,
     invoiceHolds,
+    allocations = [],
+    setAllocations,
+    attendance = [],
+    monthCloses = [],
   } = useApp();
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -99,6 +104,97 @@ export default function Routes() {
   // After a new PO or rate: if this route has months on hold, offer to go
   // and invoice them (Invoices → Not invoiced, just this route). Holds are
   // only released when each invoice is actually generated.
+  // ── B-24: a new driver or PA rate → offer to update allocations ─────────
+  // Allocations keep the rate they were made with. When the route's rate
+  // changes, open (not closed) months still on the old rate are offered the
+  // new one. Rates you'd already changed by hand aren't touched.
+  const offerRateUpdate = async (before, route) => {
+    const oldD = Number(before.driverDailyRate) || 0;
+    const newD = Number(route.driverDailyRate) || 0;
+    const oldP = Number(before.paPayRate) || 0;
+    const newP = Number(route.paPayRate) || 0;
+    const dChanged = oldD !== newD;
+    const pChanged = oldP !== newP && !!route.primaryPAId;
+    if (!dChanged && !pChanged) return;
+    const closed = (a) =>
+      monthCloses.some(
+        (c) =>
+          c.status === "closed" && c.month === a.month && c.year === a.year,
+      );
+    const onOld = (a) =>
+      (dChanged &&
+        (Number(a.regularRate) === oldD ||
+          (a.coverEntries || []).some(
+            (c) => c.role !== "pa" && Number(c.rate) === oldD,
+          ))) ||
+      (pChanged &&
+        (Number(a.paRate) === oldP ||
+          (a.coverEntries || []).some(
+            (c) => c.role === "pa" && Number(c.rate) === oldP,
+          )));
+    const mine = allocations.filter((a) => a.routeId === route.id && onOld(a));
+    const open = mine.filter((a) => !closed(a));
+    if (!open.length) return;
+    const months = open
+      .map((a) => `${MONTHS_SHORT[a.month]} ${a.year}`)
+      .join(", ");
+    const changes = [
+      dChanged && `driver ${fmt(oldD)} → ${fmt(newD)}`,
+      pChanged && `PA ${fmt(oldP)} → ${fmt(newP)}`,
+    ]
+      .filter(Boolean)
+      .join(", ");
+    const yes = await showConfirm({
+      title: `Update ${open.length} allocation${open.length !== 1 ? "s" : ""} to the new rate?`,
+      message: `Route ${cleanNum(route.number)}: ${changes}. ${months} still use${open.length === 1 ? "s" : ""} the old rate.${mine.length > open.length ? " Closed months are left as they are." : ""} Rates you changed by hand on an allocation aren't touched.`,
+      type: "info",
+      confirmLabel: "Update allocations",
+    });
+    if (!yes) return;
+    const r2 = (n) => Math.round(n * 100) / 100;
+    const ids = new Set(open.map((a) => a.id));
+    const next = allocations.map((a) => {
+      if (!ids.has(a.id)) return a;
+      const u = { ...a };
+      if (dChanged && Number(a.regularRate) === oldD) {
+        u.regularRate = newD;
+        // Rate bands: work the regular pay out again from attendance
+        const calc = a.hasRateSplit
+          ? calcAllocation({
+              route,
+              records: routeMonthRecords(attendance, route, a.month, a.year),
+              month: a.month,
+              year: a.year,
+            })
+          : null;
+        u.regularAmount =
+          calc && calc.regularStaffId === a.regularStaffId
+            ? calc.regularAmount
+            : r2((Number(a.regularDays) || 0) * newD);
+      }
+      if (pChanged && Number(a.paRate) === oldP) {
+        u.paRate = newP;
+        u.paAmount = r2((Number(a.paDays) || 0) * newP);
+      }
+      u.coverEntries = (a.coverEntries || []).map((c) => {
+        const isPa = c.role === "pa";
+        const from = isPa ? oldP : oldD;
+        const to = isPa ? newP : newD;
+        if (!(isPa ? pChanged : dChanged) || Number(c.rate) !== from) return c;
+        return { ...c, rate: to, amount: r2((Number(c.days) || 0) * to) };
+      });
+      const first = u.coverEntries.find((c) => c.role !== "pa");
+      u.tempRate = first?.rate || 0;
+      u.tempAmount = first?.amount || 0;
+      return u;
+    });
+    const ok = await setAllocations(next, {
+      action: "update",
+      label: `Allocations moved to new rate — Route ${cleanNum(route.number)} (${months}): ${changes}`,
+    });
+    if (ok !== false) toast.success("Allocations updated to the new rate.");
+  };
+
   const offerHeldMonths = async (route, what) => {
     const held = invoiceHolds
       .filter((h) => h.routeId === route.id && h.status === "on_hold")
@@ -203,6 +299,7 @@ export default function Routes() {
     }
     toast.success(editing ? "Route updated." : "Route saved.");
     close();
+    if (editing) await offerRateUpdate(editing, record);
     // A new rate may mean held months can now be invoiced (a new PO is
     // offered from PO history)
     if (
