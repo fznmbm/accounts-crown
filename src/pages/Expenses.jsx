@@ -254,6 +254,35 @@ export default function Expenses() {
       toast.error("The VAT can't be more than the amount paid.");
       return;
     }
+    // B-27: the same receipt entered twice would claim its VAT twice. Same
+    // amount and supplier within 3 days of each other → ask first.
+    const gross = Math.round(Number(form.gross) * 100) / 100;
+    const sameSupplier = (x) =>
+      x.trim().toLowerCase() === form.supplier.trim().toLowerCase();
+    const near = (d) =>
+      Math.abs(new Date(d) - new Date(form.date)) <= 3 * 86400000;
+    const twin = expenses.find(
+      (e) =>
+        e.id !== editing?.id &&
+        Math.abs((Number(e.gross) || 0) - gross) < 0.005 &&
+        sameSupplier(e.supplier || "") &&
+        near(e.date),
+    );
+    if (
+      twin &&
+      (!editing ||
+        editing.gross !== gross ||
+        editing.date !== form.date ||
+        !sameSupplier(editing.supplier || ""))
+    ) {
+      const yes = await showConfirm({
+        title: "This looks like an expense you've already added",
+        message: `${twin.supplier}, ${fmt(twin.gross)} on ${fmtDate(twin.date)}${twin.vat > 0 ? ` (VAT ${fmt(twin.vat)})` : ""} is already recorded. Saving this one too would count it — and claim its VAT — twice. Only save if it's a separate purchase.`,
+        type: "warning",
+        confirmLabel: "Save anyway",
+      });
+      if (!yes) return;
+    }
     const rec = {
       id: editing?.id || uid(),
       createdAt: editing?.createdAt || Date.now(),
