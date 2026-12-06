@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useApp } from "../context/AppContext";
 import PageHeader from "../components/PageHeader";
 import Modal, { FormField, FormGrid, ModalFooter } from "../components/Modal";
@@ -20,8 +20,13 @@ import {
   cleanNum,
   getAllocTotalCost,
   isPaCover,
-  paDaysFromAttendance,
 } from "../lib/utils";
+import {
+  calcAllocation,
+  routeMonthRecords,
+  allocationDrift,
+  updateAllocation,
+} from "../lib/allocationCalc";
 
 const sumDays = (list) =>
   (list || []).reduce((s, c) => s + (Number(c.days) || 0), 0);
@@ -148,116 +153,88 @@ export default function Allocations() {
     }));
   };
 
-  // Auto-fill route details when route selected
+  // Auto-fill route details when route selected — the same calculation as
+  // Attendance → Generate (lib/allocationCalc), so both always agree
   const handleRouteChange = (e) => {
     const routeId = e.target.value;
     const route = routes.find((r) => r.id === routeId);
+    const month = Number(form.month);
+    const year = Number(form.year);
+
+    // One allocation per route per month: open the existing one instead
+    const existing = allocations.find(
+      (a) =>
+        a.routeId === routeId &&
+        a.month === month &&
+        a.year === year &&
+        a.id !== editing?.id,
+    );
+    if (existing) {
+      toast.info(
+        `Route ${cleanNum(route?.number)} already has a ${MONTHS[month]} allocation — opening it so you can change it.`,
+      );
+      openEdit(existing);
+      return;
+    }
+
     const inv = invoices.find(
       (x) =>
+        !x.isRevised &&
+        x.type !== "credit_note" &&
         cleanNum(x.routeNumber) === cleanNum(route?.number) &&
-        x.month === Number(form.month) &&
-        x.year === Number(form.year),
+        x.month === month &&
+        x.year === year,
     );
-    // Try to get driver split from attendance register
-    const split = getAttendanceSplit(
-      routeId,
-      Number(form.month),
-      Number(form.year),
-    );
-    const splitArr = Object.entries(split).sort(
-      (a, b) => b[1].days - a[1].days,
-    );
-    // Regular driver = most days in attendance
-    const primary = splitArr[0];
-    // Cover driver = second most (if different from regular)
-    const cover = splitArr[1];
-    const totalDays =
-      inv?.daysWorked ||
-      Object.values(split).reduce((s, v) => s + v.days, 0) ||
-      "";
+    const calc = route
+      ? calcAllocation({
+          route,
+          records: routeMonthRecords(attendance, route, month, year),
+          staff,
+          month,
+          year,
+        })
+      : null;
 
     const regularRate = route?.driverDailyRate || 0;
-    const primaryId = route?.primaryDriverId;
-    const primaryEntry = primaryId
-      ? splitArr.find(([id]) => id === primaryId) || splitArr[0]
-      : splitArr[0];
-    const coverArr = splitArr.filter(([id]) => id !== primaryEntry?.[0]);
-    const coverEntries = coverArr.map(([id, data]) => {
-      const s = staff.find((x) => x.id === id);
-      return {
-        id: uid(),
-        staffId: id || "",
-        staffName: data.name || s?.name || "",
-        days: data.days,
-        rate: regularRate,
-        amount: Math.round(data.days * regularRate * 100) / 100,
-        isExternal: false,
-      };
-    });
-    const primaryPA = staff.find((x) => x.id === route?.primaryPAId);
-    // PA days from attendance: the route's PA is the regular, others are cover
     const paRateDefault = route?.paPayRate ? String(route.paPayRate) : "";
-    const paSplit = route?.primaryPAId
-      ? paDaysFromAttendance(
-          attendanceFor(routeId, Number(form.month), Number(form.year)),
-        )
-      : [];
-    const regularPA = paSplit.find((x) => x.staffId === route?.primaryPAId);
-    const paCoverEntries = paSplit
-      .filter((x) => x !== regularPA)
-      .map((x) => ({
+    const primaryPA = staff.find((x) => x.id === route?.primaryPAId);
+    // No attendance yet: days from the WSCC invoice, if there is one
+    const totalDays = calc?.totalDays || inv?.daysWorked || "";
+    const regularStaffId = calc?.regularStaffId || route?.primaryDriverId || "";
+    const additiveEntries = (route?.rateBands || [])
+      .filter((b) => b.isAdditive)
+      .map((b) => ({
         id: uid(),
-        staffId: x.staffId,
-        staffName: x.name || staff.find((s) => s.id === x.staffId)?.name || "",
-        days: x.days,
-        rate: paRateDefault,
-        amount: lineAmount(x.days, paRateDefault),
-        isExternal: x.isExternal,
-        role: "pa",
+        bandId: b.id,
+        description: b.description,
+        staffId: regularStaffId,
+        staffName: staff.find((x) => x.id === regularStaffId)?.name || "",
+        days: "",
+        rate: b.driverRate ? String(b.driverRate) : "",
+        amount: 0,
       }));
-    const additiveBands = (route?.rateBands || []).filter((b) => b.isAdditive);
-    const undatedReplacementBands = (route?.rateBands || []).filter(
-      (b) => !b.isAdditive && !b.effectiveFrom,
-    );
-    const hasUndatedReplacement = undatedReplacementBands.length > 0;
-    const primaryDriverId = primaryEntry ? primaryEntry[0] : "";
-    const primaryDriverName = primaryEntry
-      ? staff.find((x) => x.id === primaryEntry[0])?.name ||
-        primaryEntry[1]?.name ||
-        ""
-      : "";
-    const additiveEntries = additiveBands.map((b) => ({
-      id: uid(),
-      bandId: b.id,
-      description: b.description,
-      staffId: primaryDriverId,
-      staffName: primaryDriverName,
-      days: "",
-      rate: b.driverRate ? String(b.driverRate) : "",
-      amount: 0,
-    }));
+
     setForm((p) => ({
       ...p,
       routeId,
       totalDays,
       regularRate,
-      regularStaffId: primaryEntry ? primaryEntry[0] : p.regularStaffId,
-      regularDays: primaryEntry ? primaryEntry[1].days : "",
-      coverEntries,
+      regularStaffId: regularStaffId || p.regularStaffId,
+      regularDays: calc ? calc.regularDays : "",
+      regularAmount: calc ? calc.regularAmount : 0,
+      coverEntries: calc ? calc.coverEntries.filter((c) => !isPaCover(c)) : [],
       paStaffId: route?.primaryPAId || "",
       paStaffName: primaryPA?.name || "",
       paRate: paRateDefault,
-      paDays: paSplit.length
-        ? String(regularPA?.days || 0)
-        : totalDays
+      paDays: calc
+        ? String(calc.paDays || 0)
+        : totalDays && route?.primaryPAId
           ? String(totalDays)
           : "",
-      paCoverEntries,
+      paCoverEntries: calc ? calc.coverEntries.filter(isPaCover) : [],
       additiveEntries,
-      hasRateSplit: hasUndatedReplacement,
-      notes: hasUndatedReplacement
-        ? `Day-specific rate split: ${undatedReplacementBands.map((b) => `"${b.description}" £${b.driverRate}/day`).join(", ")}. Adjust owed amount manually.`
-        : p.notes,
+      hasRateSplit: calc?.hasRateSplit || false,
+      notes: calc?.hasRateSplit ? calc.notes : p.notes,
     }));
   };
 
@@ -339,6 +316,20 @@ export default function Allocations() {
     ].filter(Boolean);
     if (missing.length) {
       toast.error(`Please fill in: ${missing.join(", ")}`);
+      return;
+    }
+    // One allocation per route per month
+    const clash = allocations.find(
+      (a) =>
+        a.routeId === form.routeId &&
+        a.month === Number(form.month) &&
+        a.year === Number(form.year) &&
+        a.id !== editing?.id,
+    );
+    if (clash) {
+      toast.error(
+        `Route ${cleanNum(clash.routeNumber)} already has a ${MONTHS[clash.month]} ${clash.year} allocation. Edit that one instead.`,
+      );
       return;
     }
     const route = getRoute(form.routeId);
@@ -458,15 +449,95 @@ export default function Allocations() {
   );
   const totalOwed = filtered.reduce((s, a) => s + getAllocTotalCost(a), 0);
 
-  // Days check — warn if allocation days don't match invoice days
+  // ── Duplicates and out-of-date allocations ──────────────────────────────
+  // A route should have one allocation a month. An allocation is out of date
+  // when the attendance register changed after it was made.
+  const routeCount = filtered.reduce(
+    (m, a) => ({ ...m, [a.routeId]: (m[a.routeId] || 0) + 1 }),
+    {},
+  );
+  const staleById = useMemo(() => {
+    const out = {};
+    filtered.forEach((a) => {
+      const route = routes.find((r) => r.id === a.routeId);
+      if (!route) return;
+      const calc = calcAllocation({
+        route,
+        records: routeMonthRecords(attendance, route, a.month, a.year),
+        staff,
+        month: a.month,
+        year: a.year,
+      });
+      // Nothing recorded in attendance for this route: nothing to compare
+      if (!calc) return;
+      const drift = allocationDrift(a, calc);
+      if (drift.length)
+        out[a.id] = { drift, updated: updateAllocation(a, calc) };
+    });
+    return out;
+  }, [allocations, attendance, routes, staff, monthF, yearF]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const updateFromAttendance = async (a) => {
+    const s = staleById[a.id];
+    if (!s) return;
+    const ok = await setAllocations(
+      allocations.map((x) => (x.id === a.id ? s.updated : x)),
+      {
+        action: "update",
+        label: `Allocation updated from attendance — Route ${cleanNum(a.routeNumber)} (${MONTHS[a.month]} ${a.year})`,
+      },
+    );
+    if (ok !== false) toast.success("Allocation updated from attendance.");
+  };
+
+  // Red / amber labels under the route name
+  const rowFlags = (a) => {
+    const s = staleById[a.id];
+    const dup = routeCount[a.routeId] > 1;
+    if (!s && !dup) return null;
+    const who = (d) =>
+      d.role === "total"
+        ? "Days run"
+        : `${d.name || staff.find((x) => x.id === d.staffId)?.name || "Driver"}${d.role === "pa" ? " (PA)" : ""}`;
+    return (
+      <div className="mt-1 space-y-1">
+        {dup && (
+          <p className="text-xs text-red-600 dark:text-red-400">
+            ⛔ Duplicate — this route has {routeCount[a.routeId]} allocations in{" "}
+            {MONTHS[a.month]}. Keep one and delete the other.
+          </p>
+        )}
+        {s && (
+          <div className="text-xs text-amber-700 dark:text-amber-300">
+            <p>
+              ⚠ Out of date with attendance:{" "}
+              {s.drift.map((d) => `${who(d)} ${d.from} → ${d.to}`).join(" · ")}
+            </p>
+            {!dup && (
+              <button
+                className="mt-0.5 text-blue-600 dark:text-blue-400 underline"
+                onClick={() => updateFromAttendance(a)}
+              >
+                Update from attendance
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  // Days check — driver and PA days must add up to the days run, and match
+  // the WSCC invoice when there is one
   const getDaysWarning = (a) => {
     const inv = invoices.find(
       (x) =>
+        !x.isRevised &&
+        x.type !== "credit_note" &&
         cleanNum(x.routeNumber) === cleanNum(a.routeNumber) &&
         x.month === a.month &&
         x.year === a.year,
     );
-    if (!inv) return null;
     const driverCovers = (a.coverEntries || []).filter((c) => !isPaCover(c));
     const paCovers = (a.coverEntries || []).filter(isPaCover);
     const coverTotal =
@@ -481,7 +552,7 @@ export default function Allocations() {
       if (paTotal !== a.totalDays)
         return `PA days (${paTotal}) don't match total (${a.totalDays})`;
     }
-    if (inv.daysWorked && Number(inv.daysWorked) !== a.totalDays)
+    if (inv?.daysWorked && Number(inv.daysWorked) !== a.totalDays)
       return `Invoice has ${inv.daysWorked} days but allocation has ${a.totalDays}`;
     return null;
   };
@@ -821,6 +892,7 @@ export default function Allocations() {
                           year={a.year}
                           compact
                         />
+                        {rowFlags(a)}
                       </div>
                       <div className="text-right flex-shrink-0">
                         <p className="text-base font-semibold text-green-700 dark:text-green-400">
@@ -949,6 +1021,7 @@ export default function Allocations() {
                                 ⚠ {warning}
                               </p>
                             )}
+                            {rowFlags(a)}
                           </td>
                           <td className="td">
                             <p className="text-sm text-gray-900 dark:text-gray-100">
