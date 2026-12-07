@@ -121,6 +121,10 @@ export default function Invoices() {
   const [showRevise, setShowRevise] = useState(false);
   const [revising, setRevising] = useState(null);
   const [reviseNote, setReviseNote] = useState("");
+  const [reviseKeepNumber, setReviseKeepNumber] = useState(true);
+  // The revision only exists in the form until it's saved — Cancel leaves
+  // everything as it was (B-32)
+  const [revisionOf, setRevisionOf] = useState(null);
   const [form, setForm] = useState(EMPTY);
   const [parsing, setParsing] = useState(false);
   const [parseErr, setParseErr] = useState("");
@@ -300,12 +304,25 @@ export default function Invoices() {
   const close = () => {
     setShowModal(false);
     setEditing(null);
+    setRevisionOf(null);
     setFormErrors({});
   };
 
+  // Money already received → correct it with a credit note or an extra
+  // invoice instead; a revision would show £0 received and look unpaid (B-32)
+  const hasMoney = (inv) =>
+    (Number(inv.paidAmount) || 0) > 0 || inv.status !== "unpaid";
+
   const openRevise = (inv) => {
+    if (hasMoney(inv)) {
+      toast.error(
+        "Money has been received on this invoice — use a credit note (overcharged) or add an extra invoice (undercharged) instead.",
+      );
+      return;
+    }
     setRevising(inv);
     setReviseNote("");
+    setReviseKeepNumber(true);
     setShowRevise(true);
   };
 
@@ -377,20 +394,17 @@ export default function Invoices() {
 
   const saveRevision = () => {
     if (!revising) return;
-    const newNumber = `${revising.invoiceNumber}-R1`;
-    const existing = invoices.find((x) => x.invoiceNumber === newNumber);
+    const newNumber = reviseKeepNumber
+      ? revising.invoiceNumber
+      : `${revising.invoiceNumber}-R1`;
+    const existing =
+      !reviseKeepNumber && invoices.find((x) => x.invoiceNumber === newNumber);
     if (existing) {
       toast.error(`Revised invoice ${newNumber} already exists.`);
       return;
     }
-    // Mark original as revised
-    const updatedOriginal = {
-      ...revising,
-      isRevised: true,
-      revisedBy: newNumber,
-      revisionNote: reviseNote,
-    };
-    // Create revised copy
+    // Nothing is saved yet — the copy opens in the form, and the original
+    // is only marked as replaced when the form is saved.
     const revised = {
       ...revising,
       id: uid(),
@@ -403,15 +417,37 @@ export default function Invoices() {
       originalInvoiceId: revising.id,
       createdAt: Date.now(),
     };
-    setInvoices(
-      invoices
-        .map((x) => (x.id === revising.id ? updatedOriginal : x))
-        .concat(revised),
-    );
     setShowRevise(false);
     setRevising(null);
-    toast.success(`Revision #${newNumber} created. Update the details below.`);
     openEdit(revised);
+    setRevisionOf({ original: revising, note: reviseNote });
+  };
+
+  // Days × unit price → net → VAT → total. Any box can still be typed over.
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const fc = (k) => (e) => {
+    const val = e.target.value;
+    setForm((p) => {
+      const next = { ...p, [k]: val };
+      const pn = parseFloat(p.netTotal);
+      const pv = parseFloat(p.vat);
+      // keep the invoice's own VAT rate; a new one uses Settings
+      const rate =
+        pn > 0 && !isNaN(pv)
+          ? Math.round((pv / pn) * 1000) / 1000
+          : Number(settings?.vatRate ?? 20) / 100;
+      if (k === "daysWorked" || k === "unitPrice") {
+        const d = parseFloat(next.daysWorked);
+        const u = parseFloat(next.unitPrice);
+        if (isNaN(d) || isNaN(u)) return next;
+        next.netTotal = String(r2(d * u));
+      }
+      const n = parseFloat(next.netTotal);
+      if (isNaN(n)) return next;
+      if (k !== "vat") next.vat = String(r2(n * rate));
+      next.total = String(r2(n + (parseFloat(next.vat) || 0)));
+      return next;
+    });
   };
 
   const saveManual = async () => {
@@ -424,6 +460,8 @@ export default function Invoices() {
       invoices.some(
         (x) =>
           x.id !== editing?.id &&
+          // a revision may keep the number of the invoice it replaces
+          x.id !== (revisionOf?.original.id ?? form.originalInvoiceId) &&
           String(x.invoiceNumber || "")
             .trim()
             .toLowerCase() === number,
@@ -461,6 +499,7 @@ export default function Invoices() {
       const same = invoices.find(
         (x) =>
           x.id !== editing?.id &&
+          x.id !== revisionOf?.original.id &&
           !x.isRevised &&
           x.type !== "credit_note" &&
           cleanNum(x.routeNumber) === cleanNum(form.routeNumber) &&
@@ -496,21 +535,38 @@ export default function Invoices() {
             : 0,
       createdAt: editing?.createdAt || Date.now(),
     };
+    const original = revisionOf?.original;
     setInvoices(
-      editing
-        ? invoices.map((x) => (x.id === editing.id ? record : x))
-        : [...invoices, record],
+      original
+        ? invoices
+            .map((x) =>
+              x.id === original.id
+                ? {
+                    ...x,
+                    isRevised: true,
+                    revisedBy: record.invoiceNumber,
+                    revisionNote: revisionOf.note,
+                  }
+                : x,
+            )
+            .concat(record)
+        : editing
+          ? invoices.map((x) => (x.id === editing.id ? record : x))
+          : [...invoices, record],
       {
-        action: editing ? "update" : "create",
+        action: editing && !original ? "update" : "create",
         id: record.id,
-        label: `Invoice #${record.invoiceNumber} — Route ${record.routeNumber}`,
-        changes: editing
-          ? {
-              daysWorked: { from: editing.daysWorked, to: record.daysWorked },
-              total: { from: editing.total, to: record.total },
-              status: { from: editing.status, to: record.status },
-            }
-          : null,
+        label: original
+          ? `Invoice #${original.invoiceNumber} revised as #${record.invoiceNumber}${revisionOf.note ? ` — ${revisionOf.note}` : ""}`
+          : `Invoice #${record.invoiceNumber} — Route ${record.routeNumber}`,
+        changes:
+          editing && !original
+            ? {
+                daysWorked: { from: editing.daysWorked, to: record.daysWorked },
+                total: { from: editing.total, to: record.total },
+                status: { from: editing.status, to: record.status },
+              }
+            : null,
       },
     );
     if (undated > 0.005 && receivedDate) {
@@ -529,6 +585,10 @@ export default function Invoices() {
         label: `Money received by hand: #${record.invoiceNumber} ${fmt(undated)}`,
       });
     }
+    if (original)
+      toast.success(
+        `#${original.invoiceNumber} replaced by the corrected #${record.invoiceNumber}.`,
+      );
     close();
   };
 
@@ -750,7 +810,8 @@ export default function Invoices() {
       </button>
       {!inv.isRevised &&
         !inv.originalInvoiceId &&
-        inv.type !== "credit_note" && (
+        inv.type !== "credit_note" &&
+        !hasMoney(inv) && (
           <button
             className="btn-ghost text-amber-600 dark:text-amber-400"
             onClick={() => openRevise(inv)}
@@ -758,7 +819,7 @@ export default function Invoices() {
             Revise
           </button>
         )}
-      {inv.type !== "credit_note" && inv.status === "paid" && (
+      {inv.type !== "credit_note" && hasMoney(inv) && (
         <button
           className="btn-ghost text-purple-600 dark:text-purple-400"
           onClick={() => openCreditNote(inv)}
@@ -2077,7 +2138,13 @@ export default function Invoices() {
 
       {showModal && (
         <Modal
-          title={editing ? `Edit #${form.invoiceNumber}` : "Add invoice"}
+          title={
+            revisionOf
+              ? `Revise #${revisionOf.original.invoiceNumber}`
+              : editing
+                ? `Edit #${form.invoiceNumber}`
+                : "Add invoice"
+          }
           onClose={close}
           size="lg"
         >
@@ -2165,7 +2232,7 @@ export default function Invoices() {
                   className="input"
                   type="number"
                   value={form.daysWorked}
-                  onChange={f("daysWorked")}
+                  onChange={fc("daysWorked")}
                 />
               </FormField>
               <FormField label="Unit price (£)">
@@ -2174,7 +2241,7 @@ export default function Invoices() {
                   type="number"
                   step="0.01"
                   value={form.unitPrice}
-                  onChange={f("unitPrice")}
+                  onChange={fc("unitPrice")}
                 />
               </FormField>
               <FormField label="Net total (£)">
@@ -2183,7 +2250,7 @@ export default function Invoices() {
                   type="number"
                   step="0.01"
                   value={form.netTotal}
-                  onChange={f("netTotal")}
+                  onChange={fc("netTotal")}
                 />
               </FormField>
             </FormGrid>
@@ -2194,7 +2261,7 @@ export default function Invoices() {
                   type="number"
                   step="0.01"
                   value={form.vat}
-                  onChange={f("vat")}
+                  onChange={fc("vat")}
                 />
               </FormField>
               <FormField label="Total (£) *">
@@ -2417,14 +2484,12 @@ export default function Invoices() {
                   <span className="font-mono">#{revising.invoiceNumber}</span>{" "}
                   as superseded
                 </li>
+                <li>Opens a copy so you can correct the details</li>
                 <li>
-                  Creates{" "}
-                  <span className="font-mono">
-                    #{revising.invoiceNumber}-R1
-                  </span>{" "}
-                  as a copy
+                  Nothing changes until you save the copy — Cancel leaves{" "}
+                  <span className="font-mono">#{revising.invoiceNumber}</span>{" "}
+                  as it is
                 </li>
-                <li>Opens the copy so you can correct the details</li>
               </ul>
             </div>
             <div className="bg-gray-50 dark:bg-gray-700/50 rounded-lg p-3 text-sm space-y-1">
@@ -2455,6 +2520,37 @@ export default function Invoices() {
                 placeholder="e.g. Wrong number of days — corrected from 22 to 20"
               />
             </FormField>
+            <FormField label="Number on the corrected invoice">
+              <div className="space-y-2 text-sm">
+                <label className="flex items-start gap-2">
+                  <input
+                    type="radio"
+                    className="mt-1"
+                    checked={reviseKeepNumber}
+                    onChange={() => setReviseKeepNumber(true)}
+                  />
+                  <span>
+                    Keep{" "}
+                    <span className="font-mono">#{revising.invoiceNumber}</span>{" "}
+                    — resend to WSCC with the same number
+                  </span>
+                </label>
+                <label className="flex items-start gap-2">
+                  <input
+                    type="radio"
+                    className="mt-1"
+                    checked={!reviseKeepNumber}
+                    onChange={() => setReviseKeepNumber(false)}
+                  />
+                  <span>
+                    New number{" "}
+                    <span className="font-mono">
+                      #{revising.invoiceNumber}-R1
+                    </span>
+                  </span>
+                </label>
+              </div>
+            </FormField>
           </div>
           <ModalFooter>
             <button
@@ -2464,7 +2560,7 @@ export default function Invoices() {
               Cancel
             </button>
             <button className="btn-primary" onClick={saveRevision}>
-              Create revision
+              Continue
             </button>
           </ModalFooter>
         </Modal>

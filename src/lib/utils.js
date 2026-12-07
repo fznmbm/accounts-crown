@@ -93,7 +93,12 @@ export const liveInvoiceFor = (invoices, number) => {
   const seen = new Set();
   while (inv?.isRevised && inv.revisedBy && !seen.has(inv.id)) {
     seen.add(inv.id);
-    const next = list.find((i) => i.invoiceNumber === inv.revisedBy);
+    // follow the link first — a revision can keep the same number
+    const next =
+      list.find(
+        (i) => i.originalInvoiceId === inv.id && i.type !== "credit_note",
+      ) ||
+      list.find((i) => i.id !== inv.id && i.invoiceNumber === inv.revisedBy);
     if (!next) break;
     inv = next;
   }
