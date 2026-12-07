@@ -20,6 +20,8 @@ import {
   cleanNum,
   getAllocTotalCost,
   isPaCover,
+  pickStaff,
+  staffLabel,
 } from "../lib/utils";
 import {
   calcAllocation,
@@ -794,7 +796,7 @@ export default function Allocations() {
                   }}
                 >
                   <option value="">Select staff…</option>
-                  {options.map((s) => (
+                  {pickStaff(options, c.staffId).map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name}
                     </option>
@@ -1471,7 +1473,7 @@ export default function Allocations() {
                     disabled={daysLocked}
                   >
                     <option value="">Select…</option>
-                    {drivers.map((s) => (
+                    {pickStaff(drivers, form.regularStaffId).map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name}
                       </option>
@@ -1634,7 +1636,7 @@ export default function Allocations() {
                           }}
                         >
                           <option value="">Select driver…</option>
-                          {drivers.map((s) => (
+                          {pickStaff(drivers, e.staffId).map((s) => (
                             <option key={s.id} value={s.id}>
                               {s.name}
                             </option>
@@ -1749,7 +1751,7 @@ export default function Allocations() {
                         }}
                       >
                         <option value="">No PA</option>
-                        {pas.map((s) => (
+                        {pickStaff(pas, form.paStaffId).map((s) => (
                           <option key={s.id} value={s.id}>
                             {s.name}
                           </option>

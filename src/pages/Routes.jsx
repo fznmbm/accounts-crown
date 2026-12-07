@@ -7,7 +7,14 @@ import Badge from "../components/Badge";
 import EmptyState from "../components/EmptyState";
 import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
-import { uid, fmt, cleanNum, MONTHS_SHORT } from "../lib/utils";
+import {
+  uid,
+  fmt,
+  cleanNum,
+  MONTHS_SHORT,
+  pickStaff,
+  staffLabel,
+} from "../lib/utils";
 import { calcAllocation, routeMonthRecords } from "../lib/allocationCalc";
 import DocumentUploader from "../components/DocumentUploader";
 import NoteCount from "../components/NoteCount";
@@ -848,7 +855,7 @@ export default function Routes() {
                   onChange={f("primaryDriverId")}
                 >
                   <option value="">None</option>
-                  {drivers.map((s) => (
+                  {pickStaff(drivers, form.primaryDriverId).map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name}
                     </option>
@@ -862,7 +869,7 @@ export default function Routes() {
                   onChange={f("primaryPAId")}
                 >
                   <option value="">None</option>
-                  {pas.map((s) => (
+                  {pickStaff(pas, form.primaryPAId).map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name}
                     </option>

@@ -105,6 +105,17 @@ export const liveInvoiceFor = (invoices, number) => {
   return inv;
 };
 
+// ── Staff pickers (B-31) ─────────────────────────────────────────────────────
+// Staff who have left (or are suspended) aren't offered for new work, but stay
+// in a dropdown where they're already chosen, so older records still read right.
+export const isActiveStaff = (s) => !s?.status || s.status === "active";
+export const pickStaff = (list, current) =>
+  (list || []).filter((s) => isActiveStaff(s) || s.id === current);
+export const staffLabel = (s) =>
+  isActiveStaff(s)
+    ? s.name
+    : `${s.name} (${s.status === "inactive" ? "left" : s.status})`;
+
 // ── Route number helpers ─────────────────────────────────────────────────────
 export const cleanNum = (n) =>
   String(n || "")

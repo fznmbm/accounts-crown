@@ -16,6 +16,8 @@ import {
   getAllocTotalCost,
   cleanNum,
   fmt,
+  pickStaff,
+  staffLabel,
 } from "../lib/utils";
 import {
   calcAllocation,
@@ -2327,7 +2329,7 @@ export default function Attendance() {
                             onChange={handleDriverChange}
                           >
                             <option value="">Select driver…</option>
-                            {drivers.map((s) => (
+                            {pickStaff(drivers, form.driverId).map((s) => (
                               <option key={s.id} value={s.id}>
                                 {s.name}
                               </option>
@@ -2368,7 +2370,7 @@ export default function Attendance() {
                             onChange={handlePAChange}
                           >
                             <option value="">No PA</option>
-                            {pas.map((s) => (
+                            {pickStaff(pas, form.paId).map((s) => (
                               <option key={s.id} value={s.id}>
                                 {s.name}
                               </option>
@@ -2518,7 +2520,7 @@ export default function Attendance() {
                               }}
                             >
                               <option value="">Select driver…</option>
-                              {drivers.map((s) => (
+                              {pickStaff(drivers, form.amDriverId).map((s) => (
                                 <option key={s.id} value={s.id}>
                                   {s.name}
                                 </option>
@@ -2572,7 +2574,7 @@ export default function Attendance() {
                               }}
                             >
                               <option value="">No PA</option>
-                              {pas.map((s) => (
+                              {pickStaff(pas, form.amPaId).map((s) => (
                                 <option key={s.id} value={s.id}>
                                   {s.name}
                                 </option>
@@ -2633,7 +2635,7 @@ export default function Attendance() {
                               }}
                             >
                               <option value="">Select driver…</option>
-                              {drivers.map((s) => (
+                              {pickStaff(drivers, form.pmDriverId).map((s) => (
                                 <option key={s.id} value={s.id}>
                                   {s.name}
                                 </option>
@@ -2687,7 +2689,7 @@ export default function Attendance() {
                               }}
                             >
                               <option value="">No PA</option>
-                              {pas.map((s) => (
+                              {pickStaff(pas, form.pmPaId).map((s) => (
                                 <option key={s.id} value={s.id}>
                                   {s.name}
                                 </option>
@@ -2819,7 +2821,7 @@ export default function Attendance() {
                     onChange={(e) => setBulkDriverId(e.target.value)}
                   >
                     <option value="">Select driver…</option>
-                    {drivers.map((s) => (
+                    {pickStaff(drivers, bulkDriverId).map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name}
                         {s.id === bulkRoute.primaryDriverId ? " (regular)" : ""}
