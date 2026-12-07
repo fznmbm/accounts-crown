@@ -26,7 +26,7 @@
 
 import { accountsSettings, vatPeriodFor, expenseCategories } from "./accounts";
 import { parseDay } from "./money";
-import { getAllocTotalCost } from "./utils";
+import { getAllocTotalCost, invoiceKey, liveInvoiceFor } from "./utils";
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const pounds = (n) => Math.trunc(Number(n) || 0); // boxes 6–9: whole pounds
@@ -56,11 +56,8 @@ export const CAPITAL_ASSET_MIN = 2000; // flat rate: single asset, inc. VAT
 export const correctionLimit = (box6) =>
   Math.max(10000, Math.min(50000, (Number(box6) || 0) * 0.01));
 
-// "INV-1407", "1407", "CN-1407" → 1407 (same rule as Remittances)
-const invNo = (n) => {
-  const m = String(n ?? "").match(/(\d+)(?:\D*$)/);
-  return m ? parseInt(m[1], 10) : NaN;
-};
+// "INV-1407" = "1407"; "1407-R1" and "CN-1407" stay separate (B-30)
+const invNo = invoiceKey;
 const isCredit = (i) => i.type === "credit_note";
 
 /** VAT settings with VAT-page defaults filled in */
@@ -115,20 +112,22 @@ function invoiceIndex(invoices) {
   const inv = new Map();
   const cn = new Map();
   live.forEach((i) => (isCredit(i) ? cn : inv).set(invNo(i.invoiceNumber), i));
-  // a revised-away invoice can still be what a remittance names
+  // a remittance naming a replaced invoice pays its live revision (B-30)
   invoices
-    .filter((i) => i.isRevised)
+    .filter((i) => i.isRevised && !isCredit(i))
     .forEach((i) => {
       const n = invNo(i.invoiceNumber);
-      if (!inv.has(n) && !isCredit(i)) inv.set(n, i);
+      if (!inv.has(n)) inv.set(n, liveInvoiceFor(invoices, i.invoiceNumber));
     });
   return {
     find: (number, amount) => {
-      const n = invNo(number);
-      const credit = /^CN/i.test(String(number || "").trim()) || amount < 0;
-      return (
-        (credit ? cn.get(n) || inv.get(n) : inv.get(n) || cn.get(n)) || null
-      );
+      // a credit can be listed as "CN-5012" or as "5012" with a minus amount
+      const k = String(invNo(number));
+      const plain = k.replace(/^CN-/, "");
+      const credit = k.startsWith("CN-") || amount < 0;
+      const c = cn.get(`CN-${plain}`) || cn.get(plain);
+      const i = inv.get(plain);
+      return (credit ? c || i : i || c) || null;
     },
   };
 }

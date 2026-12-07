@@ -48,6 +48,58 @@ export const currentYear = () => new Date().getFullYear();
 // Returns "March 2026" style label
 export const periodLabel = (month, year) => `${MONTHS[month]} ${year}`;
 
+// ── Invoice number matching (B-30) ───────────────────────────────────────────
+// One key per invoice: "INV-1407", "1407" and "Route 1407" all match, but a
+// revision ("5012-R1") and a credit note ("CN-5012", "CN-5012-2") each keep
+// their own key, so they never pick up another invoice's money.
+export const invoiceKey = (n) => {
+  let s = String(n ?? "")
+    .toUpperCase()
+    .replace(/\s+/g, "");
+  if (!s) return NaN;
+  const credit = /^CN/.test(s);
+  let tail = "";
+  if (credit) {
+    s = s.replace(/^CN-?/, "");
+    const seq = s.match(/\d\D*-(\d{1,2})$/);
+    if (seq) {
+      tail = `-${parseInt(seq[1], 10)}`;
+      s = s.slice(0, s.length - seq[1].length - 1);
+    }
+  }
+  const rev = s.match(/(?:-?R\d+)+$/);
+  if (rev) {
+    tail =
+      rev[0]
+        .match(/R\d+/g)
+        .map((r) => `-R${parseInt(r.slice(1), 10)}`)
+        .join("") + tail;
+    s = s.slice(0, rev.index);
+  }
+  const m = s.match(/(\d+)\D*$/);
+  if (!m) return s;
+  return `${credit ? "CN-" : ""}${parseInt(m[1], 10)}${tail}`;
+};
+
+// The invoice a remittance line actually pays. When an invoice has been
+// replaced by a revision, the money follows on to the live one — WSCC pays
+// "1500" and it lands on the corrected invoice, whether that's kept as 1500
+// or saved here as 1500-R1. Credit notes keep their own number.
+export const liveInvoiceFor = (invoices, number) => {
+  const list = invoices || [];
+  const k = invoiceKey(number);
+  const same = list.filter((i) => invoiceKey(i.invoiceNumber) === k);
+  let inv = same.find((i) => !i.isRevised) || same[0] || null;
+  const seen = new Set();
+  while (inv?.isRevised && inv.revisedBy && !seen.has(inv.id)) {
+    seen.add(inv.id);
+    const next = list.find((i) => i.invoiceNumber === inv.revisedBy);
+    if (!next) break;
+    inv = next;
+  }
+  return inv;
+};
+
 // ── Route number helpers ─────────────────────────────────────────────────────
 export const cleanNum = (n) =>
   String(n || "")

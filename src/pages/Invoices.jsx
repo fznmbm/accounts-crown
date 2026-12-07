@@ -18,6 +18,8 @@ import {
   currentMonth,
   currentYear,
   cleanNum,
+  invoiceKey,
+  liveInvoiceFor,
 } from "../lib/utils";
 // invoiceGenerator (HTML popup) removed — ZIP generation uses invoicePDFBlob exclusively
 //import { generateInvoicePDF } from "../lib/invoiceGenerator";
@@ -31,19 +33,23 @@ import { makeLink } from "../lib/notes";
 
 const STATUS_OPTS = ["unpaid", "partial", "paid"];
 
-// "INV-1407", "1407" → 1407 (same rule as Remittances)
-const invNum = (n) => {
-  const m = String(n ?? "").match(/(\d+)(?:\D*$)/);
-  return m ? parseInt(m[1], 10) : NaN;
-};
-// Money received for an invoice through remittances (each has a date)
-const remittedFor = (remittances, number) =>
+// "INV-1407", "1407" → same invoice; "5012-R1" and "CN-5012" stay separate (B-30)
+const invNum = invoiceKey;
+// Money received for an invoice through remittances (each has a date).
+// A line naming a replaced invoice counts for its live revision (B-30).
+const remittedFor = (remittances, number, invoices) =>
   Math.round(
     (remittances || []).reduce(
       (s, r) =>
         s +
         (r.items || [])
-          .filter((it) => invNum(it.invoiceNumber) === invNum(number))
+          .filter(
+            (it) =>
+              invNum(
+                liveInvoiceFor(invoices, it.invoiceNumber)?.invoiceNumber ??
+                  it.invoiceNumber,
+              ) === invNum(number),
+          )
           .reduce((t, it) => t + (Number(it.amount) || 0), 0),
       0,
     ) * 100,
@@ -537,7 +543,8 @@ export default function Invoices() {
           : 0;
   const undatedFor = (fm) =>
     Math.round(
-      (paidFor(fm) - remittedFor(remittances, fm.invoiceNumber)) * 100,
+      (paidFor(fm) - remittedFor(remittances, fm.invoiceNumber, invoices)) *
+        100,
     ) / 100;
 
   const del = async (id) => {
@@ -553,8 +560,8 @@ export default function Invoices() {
       : remittances.filter((r) =>
           (r.items || []).some(
             (it) =>
-              invNum(it.invoiceNumber) === invNum(inv.invoiceNumber) &&
-              !/^CN/i.test(String(it.invoiceNumber || "").trim()),
+              invNum(it.invoiceNumber) === invNum(inv.invoiceNumber) ||
+              liveInvoiceFor(invoices, it.invoiceNumber)?.id === inv.id,
           ),
         );
     const credits = isCN

@@ -16,7 +16,7 @@
 //  - "Still to come" is expected by: invoice date + WSCC's usual days to pay
 //    (the median over the last 12 months of remittances).
 
-import { getAllocTotalCost } from "./utils";
+import { getAllocTotalCost, invoiceKey, liveInvoiceFor } from "./utils";
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const DAY = 86400000;
@@ -37,11 +37,8 @@ export function parseDay(v) {
   return isNaN(d) ? null : d;
 }
 
-// "INV-1407", "1407", "CN-1407" → 1407 (same rule as Remittances)
-const invNo = (n) => {
-  const m = String(n ?? "").match(/(\d+)(?:\D*$)/);
-  return m ? parseInt(m[1], 10) : NaN;
-};
+// "INV-1407" = "1407"; "1407-R1" and "CN-1407" stay separate (B-30)
+const invNo = invoiceKey;
 
 const isCredit = (i) => i.type === "credit_note";
 
@@ -65,7 +62,9 @@ export function daysToPay({
     const paid = parseDay(r.paymentDate);
     if (!paid || paid.getTime() < since) return;
     (r.items || []).forEach((it) => {
-      const inv = byNo.get(invNo(it.invoiceNumber));
+      const inv =
+        byNo.get(invNo(it.invoiceNumber)) ||
+        liveInvoiceFor(invoices, it.invoiceNumber);
       const sent = inv && parseDay(inv.invoiceDate);
       if (!sent) return;
       const d = Math.round((paid - sent) / DAY);

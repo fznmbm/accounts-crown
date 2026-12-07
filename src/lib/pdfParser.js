@@ -24,7 +24,9 @@ export async function parseInvoicePDF(file) {
   const txt = await extractText(file);
 
   // Core identifiers
-  const invoiceNumber = txt.match(/Invoice Number\s+(\d+)/i)?.[1]?.trim() || "";
+  // keeps a revision suffix such as "1500-R1" (B-30)
+  const invoiceNumber =
+    txt.match(/Invoice Number\s+(\d+(?:-?R\d+)?)/i)?.[1]?.trim() || "";
   const poNumber =
     txt.match(/Purchase Order Number\s+([\w\d]+)/i)?.[1]?.trim() || "";
 
@@ -96,7 +98,8 @@ export async function parseRemittancePDF(file) {
 
   // Extract invoice number + amount pairs
   const items = [];
-  const re = /\b(\d{4,5})\b\s+£([\d,]+\.\d{2})/g;
+  // "1500 £…" or a revised "1500-R1 £…" (B-30)
+  const re = /\b(\d{4,5}(?:-?R\d+)?)\b\s+£([\d,]+\.\d{2})/g;
   let m;
   while ((m = re.exec(txt)) !== null) {
     const n = m[1];

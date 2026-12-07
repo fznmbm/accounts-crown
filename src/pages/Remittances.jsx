@@ -7,28 +7,28 @@ import DropZone from "../components/DropZone";
 import { parseRemittancePDF } from "../lib/pdfParser";
 import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
-import { uid, fmt, fmtD } from "../lib/utils";
+import { uid, fmt, fmtD, liveInvoiceFor } from "../lib/utils";
 
-// Normalize invoice numbers for matching — strips prefixes/suffixes.
-// "INV-1407", "CC-1407", "2024-1407", "001407" all resolve to 1407.
-// Extracts the last numeric sequence so "INV-2024-1407" → 1407 not 20241407.
-const normalizeInvoiceNum = (n) => {
-  const m = String(n).match(/(\d+)(?:\D*$)/);
-  return m ? parseInt(m[1], 10) : NaN;
-};
+// Matching (B-30): "INV-1407", "001407" and "1407" are the same invoice;
+// "1407-R1" and "CN-1407" are separate. A line naming a replaced invoice pays
+// its live revision — see liveInvoiceFor in lib/utils.
 
 // Adds (sign 1) or takes off (sign -1) a remittance's lines from the invoices
 // they pay. Every remittance adds to what's been received, so two part
 // payments of £6,000 show £12,000 received (B-16).
-const applyRemittance = (invoices, rem, sign) =>
-  invoices.map((inv) => {
-    const lines = (rem.items || []).filter(
-      (it) =>
-        normalizeInvoiceNum(it.invoiceNumber) ===
-        normalizeInvoiceNum(inv.invoiceNumber),
-    );
-    if (!lines.length) return inv;
-    const amount = lines.reduce((s, it) => s + (Number(it.amount) || 0), 0);
+const applyRemittance = (invoices, rem, sign) => {
+  const byId = new Map();
+  (rem.items || []).forEach((it) => {
+    const target = liveInvoiceFor(invoices, it.invoiceNumber);
+    if (target)
+      byId.set(
+        target.id,
+        (byId.get(target.id) || 0) + (Number(it.amount) || 0),
+      );
+  });
+  return invoices.map((inv) => {
+    if (!byId.has(inv.id)) return inv;
+    const amount = byId.get(inv.id);
     const paid =
       Math.round(((Number(inv.paidAmount) || 0) + sign * amount) * 100) / 100;
     return {
@@ -48,6 +48,7 @@ const applyRemittance = (invoices, rem, sign) =>
             : inv.remittanceId,
     };
   });
+};
 
 export default function Remittances() {
   const {
@@ -212,11 +213,7 @@ export default function Remittances() {
                 </thead>
                 <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
                   {preview.items.map((it, i) => {
-                    const inv = invoices.find(
-                      (x) =>
-                        normalizeInvoiceNum(x.invoiceNumber) ===
-                        normalizeInvoiceNum(it.invoiceNumber),
-                    );
+                    const inv = liveInvoiceFor(invoices, it.invoiceNumber);
                     return (
                       <tr
                         key={i}
