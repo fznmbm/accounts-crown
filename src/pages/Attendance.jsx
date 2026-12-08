@@ -753,7 +753,8 @@ export default function Attendance() {
       const updated = attendance.filter(
         (a) => !(bulkDates.includes(a.date) && a.routeId === bulkRoute.id),
       );
-      setAttendance(updated);
+      const saved = await setAttendance(updated);
+      if (!saved) return; // save failed — keep the form open (P0-11f)
       if (toDelete.length > 0) await deleteAttendanceRecords(toDelete);
       setShowBulkAssign(false);
       return;
@@ -813,7 +814,8 @@ export default function Attendance() {
       }
     });
 
-    setAttendance(updated);
+    const saved = await setAttendance(updated);
+    if (!saved) return; // save failed — keep the form open (P0-11f)
     setShowBulkAssign(false);
   };
 

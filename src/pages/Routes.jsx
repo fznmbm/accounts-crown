@@ -285,11 +285,12 @@ export default function Routes() {
         ? routes.find((r) => r.id === editing.id)?.poNumber || ""
         : (form.poNumber || "").trim(),
     };
-    setRoutes(
+    const saved = await setRoutes(
       editing
         ? routes.map((r) => (r.id === editing.id ? record : r))
         : [...routes, record],
     );
+    if (!saved) return; // save failed — keep the form open (P0-11f)
     // A PO typed when adding a route starts its PO history
     if (!editing && record.poNumber) {
       setPoHistory([
@@ -391,7 +392,7 @@ export default function Routes() {
     setShowPOModal(true);
   };
 
-  const saveNewPO = () => {
+  const saveNewPO = async () => {
     if (!poForm.poNumber || !poRoute) {
       toast.error("Please fill in: PO number");
       return;
@@ -414,7 +415,8 @@ export default function Routes() {
       createdAt: Date.now(),
     };
     const otherHistory = poHistory.filter((p) => p.routeId !== poRoute.id);
-    setPoHistory([...otherHistory, ...updated, newEntry]);
+    const saved = await setPoHistory([...otherHistory, ...updated, newEntry]);
+    if (!saved) return; // save failed — keep the form open (P0-11f)
     // Update route's current PO number
     setRoutes(
       routes.map((r) =>

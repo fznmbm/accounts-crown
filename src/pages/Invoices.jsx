@@ -355,7 +355,7 @@ export default function Invoices() {
     setShowCreditNote(true);
   };
 
-  const saveCreditNote = () => {
+  const saveCreditNote = async () => {
     if (
       !creditForm.creditNumber?.trim() ||
       !creditForm.amount ||
@@ -387,7 +387,8 @@ export default function Invoices() {
       revisionNote: creditForm.reason,
       createdAt: Date.now(),
     };
-    setInvoices([...invoices, record]);
+    const saved = await setInvoices([...invoices, record]);
+    if (!saved) return; // save failed — keep the form open (P0-11f)
     setShowCreditNote(false);
     setCreditSource(null);
   };
@@ -536,7 +537,7 @@ export default function Invoices() {
       createdAt: editing?.createdAt || Date.now(),
     };
     const original = revisionOf?.original;
-    setInvoices(
+    const saved = await setInvoices(
       original
         ? invoices
             .map((x) =>
@@ -569,6 +570,7 @@ export default function Invoices() {
             : null,
       },
     );
+    if (!saved) return; // save failed — keep the form open (P0-11f)
     if (undated > 0.005 && receivedDate) {
       const rem = {
         id: uid(),

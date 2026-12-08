@@ -210,7 +210,7 @@ export default function Compliance() {
     setLicEditing(l);
     setShowLicModal(true);
   };
-  const saveLic = () => {
+  const saveLic = async () => {
     if (!licForm.authority) return;
     const record = {
       id: licEditing?.id || uid(),
@@ -218,11 +218,12 @@ export default function Compliance() {
       ...licForm,
       createdAt: licEditing?.createdAt || Date.now(),
     };
-    setStaffLicences(
+    const saved = await setStaffLicences(
       licEditing
         ? staffLicences.map((l) => (l.id === licEditing.id ? record : l))
         : [...staffLicences, record],
     );
+    if (!saved) return; // save failed — keep the form open (P0-11f)
     toast.success(
       licEditing ? "Licence record updated." : "Licence record added.",
     );
@@ -260,7 +261,7 @@ export default function Compliance() {
     setTrnEditing(t);
     setShowTrnModal(true);
   };
-  const saveTrn = () => {
+  const saveTrn = async () => {
     if (!trnForm.trainingType || !trnForm.completedDate) return;
     const d = new Date(trnForm.completedDate);
     d.setFullYear(d.getFullYear() + Number(trnForm.renewalYears));
@@ -273,11 +274,12 @@ export default function Compliance() {
       renewalYears: Number(trnForm.renewalYears),
       createdAt: trnEditing?.createdAt || Date.now(),
     };
-    setStaffTraining(
+    const saved = await setStaffTraining(
       trnEditing
         ? staffTraining.map((t) => (t.id === trnEditing.id ? record : t))
         : [...staffTraining, record],
     );
+    if (!saved) return; // save failed — keep the form open (P0-11f)
     toast.success(
       trnEditing ? "Training record updated." : "Training record added.",
     );

@@ -112,7 +112,7 @@ export default function Staff() {
     setEditing(null);
   };
 
-  const save = () => {
+  const save = async () => {
     if (!form.name) {
       toast.error("Please fill in: Full name");
       return;
@@ -122,11 +122,12 @@ export default function Staff() {
       ...form,
       createdAt: editing?.createdAt || Date.now(),
     };
-    setStaff(
+    const saved = await setStaff(
       editing
         ? staff.map((s) => (s.id === editing.id ? record : s))
         : [...staff, record],
     );
+    if (!saved) return; // save failed — keep the form open (P0-11f)
     toast.success(editing ? "Staff member updated." : "Staff member added.");
     close();
   };

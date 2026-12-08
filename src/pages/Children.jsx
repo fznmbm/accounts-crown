@@ -96,7 +96,7 @@ export default function Children() {
     setEditing(null);
   };
 
-  const save = () => {
+  const save = async () => {
     const missing = [
       !form.firstName && "First name",
       !form.lastName && "Last name",
@@ -112,11 +112,12 @@ export default function Children() {
       ...form,
       createdAt: editing?.createdAt || Date.now(),
     };
-    setPupils(
+    const saved = await setPupils(
       editing
         ? pupils.map((p) => (p.id === editing.id ? record : p))
         : [...pupils, record],
     );
+    if (!saved) return; // save failed — keep the form open (P0-11f)
     close();
   };
 

@@ -235,7 +235,8 @@ export default function HolidayCalendar() {
         confirmLabel: "Add holidays",
       });
       if (confirmedRange) {
-        setHolidays([...holidays, ...newRecords]);
+        const saved = await setHolidays([...holidays, ...newRecords]);
+        if (!saved) return; // save failed — keep the form open (P0-11f)
         toast.success(
           `${newRecords.length} non-working day${newRecords.length !== 1 ? "s" : ""} added.`,
         );
@@ -262,11 +263,12 @@ export default function HolidayCalendar() {
       year: parseInt(y),
       createdAt: editing?.createdAt || Date.now(),
     };
-    setHolidays(
+    const saved = await setHolidays(
       editing
         ? holidays.map((h) => (h.id === editing.id ? record : h))
         : [...holidays, record],
     );
+    if (!saved) return; // save failed — keep the form open (P0-11f)
     registerNote([record], true);
     close();
   };
@@ -280,7 +282,8 @@ export default function HolidayCalendar() {
     });
     if (confirmed) {
       const gone = holidays.find((h) => h.id === id);
-      setHolidays(holidays.filter((h) => h.id !== id));
+      const saved = await setHolidays(holidays.filter((h) => h.id !== id));
+      if (!saved) return; // save failed — keep the form open (P0-11f)
       toast.success("Holiday removed.");
       if (gone) registerNote([gone], false);
       if (editing?.id === id) close();
