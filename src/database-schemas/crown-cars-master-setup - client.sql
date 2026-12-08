@@ -1449,3 +1449,90 @@ select column_name, data_type from information_schema.columns
  where table_schema = 'public'
    and table_name = 'staff_invoice_submissions'
    and column_name = 'office_details';
+
+
+-- ============================================================
+-- 24. UPDATE 2026-12-08 — Payroll register and HMRC payments (P2-14, P2-15)
+-- payroll_runs: one row per employee per pay month, figures copied from
+--   the payslip / payroll report. Amounts in pounds.
+--   net pay = gross - tax - employee NI - employee pension - other deductions
+--   owed to HMRC = tax + employee NI + employer NI
+--   cost to the company = gross + employer NI + employer pension
+-- hmrc_payments: each payment made to HMRC.
+--   kind 'vat' → period_key 'YYYY-MM' (the VAT period's last month)
+--   kind 'paye' → period_key 'YYYY-MM-05' (the PAYE period's last day)
+--   kind 'ct' → period_key 'YYYY-MM-DD' (the financial year end)
+--   kind 'penalty' / 'other' → period_key optional
+-- Add to ALL THREE master files and run on every live database.
+-- ============================================================
+
+create table if not exists public.payroll_runs (
+  id                 text primary key default gen_random_uuid()::text,
+  user_id            uuid not null,
+  employee_name      text not null default 'Director',
+  month              int  not null check (month between 0 and 11),
+  year               int  not null,
+  pay_date           date,
+  gross              numeric(12,2) not null default 0,
+  tax                numeric(12,2) not null default 0,
+  employee_ni        numeric(12,2) not null default 0,
+  employer_ni        numeric(12,2) not null default 0,
+  employee_pension   numeric(12,2) not null default 0,
+  employer_pension   numeric(12,2) not null default 0,
+  other_deductions   numeric(12,2) not null default 0,
+  notes              text not null default '',
+  created_at         bigint not null default (extract(epoch from now()) * 1000)::bigint,
+  updated_at         timestamptz not null default now(),
+  created_by         uuid default auth.uid(),
+  updated_by         uuid,
+  constraint payroll_runs_one_per_month unique (user_id, employee_name, year, month)
+);
+
+alter table public.payroll_runs enable row level security;
+drop policy if exists data_access on public.payroll_runs;
+create policy data_access on public.payroll_runs
+  for all to authenticated
+  using ((user_id = auth.uid()) or is_workspace_member(user_id))
+  with check ((user_id = auth.uid()) or is_workspace_member(user_id));
+
+drop trigger if exists trg_stamp_row on public.payroll_runs;
+create trigger trg_stamp_row
+  before insert or update on public.payroll_runs
+  for each row execute function public.stamp_row();
+
+create table if not exists public.hmrc_payments (
+  id           text primary key default gen_random_uuid()::text,
+  user_id      uuid not null,
+  paid_date    date not null,
+  kind         text not null default 'other'
+               check (kind in ('vat','paye','ct','penalty','other')),
+  period_key   text not null default '',
+  amount       numeric(12,2) not null default 0,
+  reference    text not null default '',
+  notes        text not null default '',
+  created_at   bigint not null default (extract(epoch from now()) * 1000)::bigint,
+  updated_at   timestamptz not null default now(),
+  created_by   uuid default auth.uid(),
+  updated_by   uuid
+);
+
+create index if not exists hmrc_payments_user_date_idx
+  on public.hmrc_payments (user_id, paid_date);
+
+alter table public.hmrc_payments enable row level security;
+drop policy if exists data_access on public.hmrc_payments;
+create policy data_access on public.hmrc_payments
+  for all to authenticated
+  using ((user_id = auth.uid()) or is_workspace_member(user_id))
+  with check ((user_id = auth.uid()) or is_workspace_member(user_id));
+
+drop trigger if exists trg_stamp_row on public.hmrc_payments;
+create trigger trg_stamp_row
+  before insert or update on public.hmrc_payments
+  for each row execute function public.stamp_row();
+
+-- Check: should list both new tables' columns
+select table_name, column_name from information_schema.columns
+ where table_schema = 'public'
+   and table_name in ('payroll_runs', 'hmrc_payments')
+ order by table_name, ordinal_position;

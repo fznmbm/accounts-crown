@@ -975,6 +975,64 @@ const vatReturnToDb = (v, uid) => ({
   created_at: v.createdAt || Date.now(),
 });
 
+// Payroll (P2-14): one row per employee per pay month, from the payslip.
+const payrollFromDb = (p) => ({
+  id: p.id,
+  employeeName: p.employee_name || "Director",
+  month: p.month,
+  year: p.year,
+  payDate: p.pay_date || "",
+  gross: Number(p.gross) || 0,
+  tax: Number(p.tax) || 0,
+  employeeNi: Number(p.employee_ni) || 0,
+  employerNi: Number(p.employer_ni) || 0,
+  employeePension: Number(p.employee_pension) || 0,
+  employerPension: Number(p.employer_pension) || 0,
+  otherDeductions: Number(p.other_deductions) || 0,
+  notes: p.notes || "",
+  createdAt: p.created_at,
+});
+const payrollToDb = (p, uid) => ({
+  id: p.id,
+  user_id: uid,
+  employee_name: p.employeeName || "Director",
+  month: Number(p.month),
+  year: Number(p.year),
+  pay_date: p.payDate || null,
+  gross: Number(p.gross) || 0,
+  tax: Number(p.tax) || 0,
+  employee_ni: Number(p.employeeNi) || 0,
+  employer_ni: Number(p.employerNi) || 0,
+  employee_pension: Number(p.employeePension) || 0,
+  employer_pension: Number(p.employerPension) || 0,
+  other_deductions: Number(p.otherDeductions) || 0,
+  notes: p.notes || "",
+  created_at: p.createdAt || Date.now(),
+});
+
+// A payment made to HMRC (P2-15)
+const hmrcPaymentFromDb = (h) => ({
+  id: h.id,
+  paidDate: h.paid_date || "",
+  kind: h.kind || "other",
+  periodKey: h.period_key || "",
+  amount: Number(h.amount) || 0,
+  reference: h.reference || "",
+  notes: h.notes || "",
+  createdAt: h.created_at,
+});
+const hmrcPaymentToDb = (h, uid) => ({
+  id: h.id,
+  user_id: uid,
+  paid_date: h.paidDate,
+  kind: h.kind || "other",
+  period_key: h.periodKey || "",
+  amount: Number(h.amount) || 0,
+  reference: h.reference || "",
+  notes: h.notes || "",
+  created_at: h.createdAt || Date.now(),
+});
+
 // ── Data helpers — all through the Supabase client, which refreshes the ──────
 // ── login token itself before each request ─────────────────────────────────
 const PAGE_SIZE = 1000; // Supabase returns at most 1,000 rows per request
@@ -1141,6 +1199,8 @@ export function AppProvider({ children }) {
   const [monthCloses, setRawMonthCloses] = useState([]);
   const [expenses, setRawExpenses] = useState([]);
   const [vatReturns, setRawVatReturns] = useState([]);
+  const [payrollRuns, setRawPayrollRuns] = useState([]);
+  const [hmrcPayments, setRawHmrcPayments] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // ── Save indicator state (shown in the header by Layout) ──────────────────
@@ -1244,21 +1304,37 @@ export function AppProvider({ children }) {
         setRawHolidays((hol.data || []).map(holidayFromDb));
         if (hol.error) console.error("school_holidays:", hol.error);
 
-        const [lic, trn, tok, sub, app, br, chg, hld, nts, mcl, exp, vrt] =
-          await Promise.all([
-            fetchAll("staff_licences", "user_id", uid),
-            fetchAll("staff_training", "user_id", uid),
-            fetchAll("staff_portal_tokens", "user_id", uid),
-            fetchAll("staff_invoice_submissions", "user_id", uid),
-            fetchAll("staff_applications", "target_user_id", uid),
-            fetchAll("billing_recipients", "owner_user_id", uid),
-            fetchAll("staff_charges", "user_id", uid),
-            fetchAll("invoice_holds", "user_id", uid),
-            fetchAll("notes", "user_id", uid),
-            fetchAll("month_closes", "user_id", uid),
-            fetchAll("expenses", "user_id", uid),
-            fetchAll("vat_returns", "user_id", uid),
-          ]);
+        const [
+          lic,
+          trn,
+          tok,
+          sub,
+          app,
+          br,
+          chg,
+          hld,
+          nts,
+          mcl,
+          exp,
+          vrt,
+          pyr,
+          hmp,
+        ] = await Promise.all([
+          fetchAll("staff_licences", "user_id", uid),
+          fetchAll("staff_training", "user_id", uid),
+          fetchAll("staff_portal_tokens", "user_id", uid),
+          fetchAll("staff_invoice_submissions", "user_id", uid),
+          fetchAll("staff_applications", "target_user_id", uid),
+          fetchAll("billing_recipients", "owner_user_id", uid),
+          fetchAll("staff_charges", "user_id", uid),
+          fetchAll("invoice_holds", "user_id", uid),
+          fetchAll("notes", "user_id", uid),
+          fetchAll("month_closes", "user_id", uid),
+          fetchAll("expenses", "user_id", uid),
+          fetchAll("vat_returns", "user_id", uid),
+          fetchAll("payroll_runs", "user_id", uid),
+          fetchAll("hmrc_payments", "user_id", uid),
+        ]);
         setRawStaffLicences(
           (lic.data || [])
             .map(staffLicenceFromDb)
@@ -1311,6 +1387,18 @@ export function AppProvider({ children }) {
             ),
         );
         if (vrt.error) console.error("vat_returns:", vrt.error);
+        setRawPayrollRuns(
+          (pyr.data || [])
+            .map(payrollFromDb)
+            .sort((a, b) => b.year - a.year || b.month - a.month),
+        );
+        if (pyr.error) console.error("payroll_runs:", pyr.error);
+        setRawHmrcPayments(
+          (hmp.data || [])
+            .map(hmrcPaymentFromDb)
+            .sort((a, b) => (b.paidDate || "").localeCompare(a.paidDate || "")),
+        );
+        if (hmp.error) console.error("hmrc_payments:", hmp.error);
 
         if (r.error) console.error("routes:", r.error);
         if (inv.error) console.error("invoices:", inv.error);
@@ -1344,6 +1432,8 @@ export function AppProvider({ children }) {
           "month closes": mcl,
           expenses: exp,
           "VAT returns": vrt,
+          payroll: pyr,
+          "HMRC payments": hmp,
         })
           .filter(([, res]) => res.error)
           .map(([name]) => name);
@@ -1457,6 +1547,8 @@ export function AppProvider({ children }) {
     monthCloses,
     expenses,
     vatReturns,
+    payrollRuns,
+    hmrcPayments,
   };
 
   // ── Closed months (Month Close) ─────────────────────────────────────────
@@ -1787,6 +1879,29 @@ export function AppProvider({ children }) {
       sort: (a, b) => (b.periodKey || "").localeCompare(a.periodKey || ""),
     },
   );
+  const setPayrollRuns = makeSetter(
+    "payrollRuns",
+    "payroll_runs",
+    payrollToDb,
+    payrollFromDb,
+    setRawPayrollRuns,
+    {
+      entity: "payroll",
+      sort: (a, b) => b.year - a.year || b.month - a.month,
+      lock: { label: "payroll" },
+    },
+  );
+  const setHmrcPayments = makeSetter(
+    "hmrcPayments",
+    "hmrc_payments",
+    hmrcPaymentToDb,
+    hmrcPaymentFromDb,
+    setRawHmrcPayments,
+    {
+      entity: "hmrc",
+      sort: (a, b) => (b.paidDate || "").localeCompare(a.paidDate || ""),
+    },
+  );
 
   const saveStaff = makeSetter(
     "staff",
@@ -1955,6 +2070,10 @@ export function AppProvider({ children }) {
         setExpenses,
         vatReturns,
         setVatReturns,
+        payrollRuns,
+        setPayrollRuns,
+        hmrcPayments,
+        setHmrcPayments,
       }}
     >
       {children}

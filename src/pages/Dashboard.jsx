@@ -48,12 +48,20 @@ export default function Dashboard() {
     attendance = [],
     invoiceHolds = [],
     vatReturns = [],
+    hmrcPayments = [],
+    payrollRuns = [],
   } = useApp();
 
   // Deadlines overdue or coming up (P2-16)
   const showTax = useFeature("accounts");
   const deadlines = deadlineAlerts(
-    buildDeadlines({ settings, vatReturns, showTax }),
+    buildDeadlines({
+      settings,
+      vatReturns,
+      hmrcPayments,
+      payrollRuns,
+      showTax,
+    }),
   );
 
   // Months worked but not invoiced, and months on hold — last 12 months,

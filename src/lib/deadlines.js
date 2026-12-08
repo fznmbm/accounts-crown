@@ -6,6 +6,7 @@
 // VAT deadlines tick themselves from the VAT page (vat_returns).
 
 import { accountsSettings, vatPeriodFor } from "./accounts";
+import { hmrcObligations } from "./payroll";
 
 const DAY = 86400000;
 const lastDay = (y, m) => new Date(y, m + 1, 0);
@@ -268,6 +269,8 @@ function statutory(acc, from, to) {
 export function buildDeadlines({
   settings,
   vatReturns = [],
+  hmrcPayments = [],
+  payrollRuns = [],
   showTax = true,
   now = new Date(),
 }) {
@@ -286,12 +289,37 @@ export function buildDeadlines({
   );
   const remindTax = Number(acc.deadlineRemindDays) || 14;
   const vatByKey = Object.fromEntries(vatReturns.map((r) => [r.periodKey, r]));
+  // What's owed and paid per PAYE period / year end (Payroll & HMRC)
+  const owed = Object.fromEntries(
+    hmrcObligations({ settings, payrollRuns, vatReturns, hmrcPayments }).map(
+      (o) => [`${o.kind}:${o.key}`, o],
+    ),
+  );
 
   const items = [];
   if (showTax)
     statutory(acc, from, to).forEach((x) => {
       let d = done[x.key] || null;
       let note = "";
+      // PAYE and Corporation Tax tick themselves once a payment is recorded
+      // on Payroll & HMRC (P2-15); a part payment leaves it open
+      const o =
+        x.key.startsWith("paye:") || x.key.startsWith("ct:")
+          ? owed[x.key]
+          : null;
+      if (!d && o?.payments.length) {
+        if (o.status === "short")
+          note = `Paid £${o.paid.toFixed(2)} — £${(-o.diff).toFixed(2)} short`;
+        else
+          d = {
+            doneAt: o.payments
+              .map((h) => h.paidDate)
+              .sort()
+              .pop(),
+            auto: true,
+            note: `Paid £${o.paid.toFixed(2)} (Payroll & HMRC)`,
+          };
+      }
       if (x.kind === "vat") {
         const row = vatByKey[x.periodKey];
         if (!d && row?.status === "paid")

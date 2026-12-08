@@ -45,7 +45,13 @@ const EMPTY = {
 };
 
 export default function Deadlines() {
-  const { settings, setSettings, vatReturns = [] } = useApp();
+  const {
+    settings,
+    setSettings,
+    vatReturns = [],
+    hmrcPayments = [],
+    payrollRuns = [],
+  } = useApp();
   const showConfirm = useConfirm();
   const showTax = useFeature("accounts");
   const [tab, setTab] = useState("all");
@@ -55,8 +61,15 @@ export default function Deadlines() {
   const [form, setForm] = useState(EMPTY);
 
   const items = useMemo(
-    () => buildDeadlines({ settings, vatReturns, showTax }),
-    [settings, vatReturns, showTax],
+    () =>
+      buildDeadlines({
+        settings,
+        vatReturns,
+        hmrcPayments,
+        payrollRuns,
+        showTax,
+      }),
+    [settings, vatReturns, hmrcPayments, payrollRuns, showTax],
   );
   const shown = items.filter(
     (x) =>

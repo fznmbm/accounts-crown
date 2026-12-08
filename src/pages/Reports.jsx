@@ -13,6 +13,7 @@ import {
   getAllocTotalCost,
 } from "../lib/utils";
 import { getMonthMoney } from "../lib/money";
+import { monthCosts } from "../lib/payroll";
 
 // ── CSV helpers ──────────────────────────────────────────────────────────────
 function downloadCSV(filename, rows) {
@@ -30,7 +31,7 @@ function downloadCSV(filename, rows) {
   a.click();
 }
 
-function exportMonthlyPL(monthly, year, clientLabel = "Client") {
+function exportMonthlyPL(monthly, year, clientLabel = "Client", withCosts) {
   const header = [
     "Month",
     "Invoiced",
@@ -40,6 +41,7 @@ function exportMonthlyPL(monthly, year, clientLabel = "Client") {
     "Staff Cost Earned",
     "Earned Profit",
     "Margin %",
+    ...(withCosts ? ["Company Costs", "Payroll", "Net Profit"] : []),
   ];
   const rows = monthly.map((m) => [
     MONTHS_SHORT[m.i],
@@ -50,6 +52,9 @@ function exportMonthlyPL(monthly, year, clientLabel = "Client") {
     m.staffCost.toFixed(2),
     m.profit.toFixed(2),
     m.margin !== null ? m.margin.toFixed(1) + "%" : "",
+    ...(withCosts
+      ? [m.expCost.toFixed(2), m.payCost.toFixed(2), m.netProfit.toFixed(2)]
+      : []),
   ]);
   downloadCSV(`pl-${year}.csv`, [header, ...rows]);
 }
@@ -147,6 +152,9 @@ export default function Reports() {
     attendance,
     staffLicences,
     pupils,
+    settings,
+    expenses = [],
+    payrollRuns = [],
   } = useApp();
 
   // ── Journey report state ──────────────────────────────────────────────────
@@ -181,7 +189,14 @@ export default function Reports() {
       allocations,
       payments,
     });
+    // Company Accounts: expenses and payroll come off as well (P2-14)
+    const c = accountsOn
+      ? monthCosts({ month: i, year, expenses, payrollRuns, settings })
+      : { expenses: 0, payroll: 0 };
     return {
+      expCost: c.expenses,
+      payCost: c.payroll,
+      netProfit: m.earnedProfit - c.expenses - c.payroll,
       i,
       invoiced: m.invoicedGross,
       netInv: m.netIncome,
@@ -201,8 +216,14 @@ export default function Reports() {
       received: a.received + m.received,
       staffCost: a.staffCost + m.staffCost,
       profit: a.profit + m.profit,
+      expCost: a.expCost + m.expCost,
+      payCost: a.payCost + m.payCost,
+      netProfit: a.netProfit + m.netProfit,
     }),
     {
+      expCost: 0,
+      payCost: 0,
+      netProfit: 0,
       invoiced: 0,
       netInv: 0,
       vatColl: 0,
@@ -459,6 +480,14 @@ export default function Reports() {
               totMargin !== null ? `${totMargin.toFixed(1)}% margin` : undefined
             }
           />
+          {accountsOn && (
+            <MetricCard
+              label="Net profit (after costs)"
+              value={fmt(totals.netProfit)}
+              color={totals.netProfit >= 0 ? "green" : "red"}
+              sub={`Costs ${fmt(totals.expCost)} · payroll ${fmt(totals.payCost)}`}
+            />
+          )}
         </div>
 
         {/* Monthly P&L */}
@@ -467,7 +496,9 @@ export default function Reports() {
             <h3 className="section-title">Monthly P&L — {year}</h3>
             <button
               className="btn-ghost text-xs"
-              onClick={() => exportMonthlyPL(monthly, year, clientLabel)}
+              onClick={() =>
+                exportMonthlyPL(monthly, year, clientLabel, accountsOn)
+              }
             >
               ↓ CSV
             </button>
@@ -485,6 +516,9 @@ export default function Reports() {
                     "Staff cost",
                     "Earned profit",
                     "Margin",
+                    ...(accountsOn
+                      ? ["Company costs", "Payroll", "Net profit"]
+                      : []),
                   ].map((h, i) => (
                     <th key={h} className={i === 0 ? "th" : "th-r"}>
                       {h}
@@ -524,6 +558,26 @@ export default function Reports() {
                     <td className="td-r text-gray-500 dark:text-gray-400">
                       {m.netInv > 0 ? pct(m.margin) : "—"}
                     </td>
+                    {accountsOn && (
+                      <>
+                        <td className="td-r text-gray-700 dark:text-gray-300">
+                          {dash(m.expCost)}
+                        </td>
+                        <td className="td-r text-gray-700 dark:text-gray-300">
+                          {dash(m.payCost)}
+                        </td>
+                        <td
+                          className={`td-r font-semibold ${m.netProfit > 0 ? "text-green-700 dark:text-green-400" : m.netProfit < 0 ? "text-red-600 dark:text-red-400" : "text-gray-400 dark:text-gray-500"}`}
+                        >
+                          {m.invoiced !== 0 ||
+                          m.staffCost > 0 ||
+                          m.expCost ||
+                          m.payCost
+                            ? fmt(m.netProfit)
+                            : "—"}
+                        </td>
+                      </>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -551,6 +605,21 @@ export default function Reports() {
                   <td className="td-r font-semibold text-gray-600 dark:text-gray-400">
                     {pct(totMargin)}
                   </td>
+                  {accountsOn && (
+                    <>
+                      <td className="td-r font-semibold">
+                        {fmt(totals.expCost)}
+                      </td>
+                      <td className="td-r font-semibold">
+                        {fmt(totals.payCost)}
+                      </td>
+                      <td
+                        className={`td-r font-bold ${totals.netProfit >= 0 ? "text-green-700 dark:text-green-400" : "text-red-600 dark:text-red-400"}`}
+                      >
+                        {fmt(totals.netProfit)}
+                      </td>
+                    </>
+                  )}
                 </tr>
               </tfoot>
             </table>

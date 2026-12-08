@@ -32,6 +32,7 @@ import MonthClose from "./pages/MonthClose";
 import Expenses from "./pages/Expenses";
 import Vat from "./pages/Vat";
 import Deadlines from "./pages/Deadlines";
+import PayrollHmrc from "./pages/PayrollHmrc";
 import AddonGate from "./components/AddonGate";
 import Signup from "./pages/Signup";
 import ForgotPassword from "./pages/ForgotPassword";
@@ -75,6 +76,14 @@ function ProtectedRoutes() {
                 element={
                   <AddonGate feature="accounts">
                     <Vat />
+                  </AddonGate>
+                }
+              />
+              <Route
+                path="payroll"
+                element={
+                  <AddonGate feature="accounts">
+                    <PayrollHmrc />
                   </AddonGate>
                 }
               />
