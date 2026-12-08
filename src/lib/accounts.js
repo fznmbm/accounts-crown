@@ -24,6 +24,11 @@ export const ACCOUNTS_DEFAULTS = {
   vatStagger: 1,
   yearEndMonth: 2, // 0-11; 2 = 31 March
   payeFrequency: "none", // none | monthly | quarterly
+  p11d: false, // gives benefits in kind → P11D deadlines
+  // Confirmation statement review date (Companies House), "" = not set
+  confirmationDay: "",
+  confirmationMonth: "", // 0-11
+  deadlineRemindDays: 14, // company & tax deadlines: flag this many days before
   homeOffice: {
     flatWeekly: 6, // HMRC flat rate, £ a week
     percent: 25, // share of household bills

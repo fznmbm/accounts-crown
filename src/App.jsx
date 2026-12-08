@@ -31,6 +31,7 @@ import Notes from "./pages/Notes";
 import MonthClose from "./pages/MonthClose";
 import Expenses from "./pages/Expenses";
 import Vat from "./pages/Vat";
+import Deadlines from "./pages/Deadlines";
 import AddonGate from "./components/AddonGate";
 import Signup from "./pages/Signup";
 import ForgotPassword from "./pages/ForgotPassword";
@@ -59,6 +60,7 @@ function ProtectedRoutes() {
               <Route path="staff-ledger" element={<StaffLedger />} />
               <Route path="audit" element={<AuditLog />} />
               <Route path="notes" element={<Notes />} />
+              <Route path="deadlines" element={<Deadlines />} />
               <Route path="month-close" element={<MonthClose />} />
               <Route
                 path="expenses"

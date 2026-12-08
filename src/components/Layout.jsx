@@ -16,6 +16,7 @@ const NAV = [
   { to: "/dashboard", label: "Dashboard" },
   { to: "/month-close", label: "Month Close" },
   { to: "/notes", label: "Notes" },
+  { to: "/deadlines", label: "Deadlines" },
   { to: "/attendance", label: "Attendance" },
   { to: "/holidays", label: "Holiday Calendar" },
   { to: "/routes", label: "Routes" },
