@@ -17,6 +17,13 @@ import {
   getAllocAmountForStaff,
 } from "../lib/utils";
 import { getMonthMoney } from "../lib/money";
+import { useFeature } from "../context/LicenceContext";
+import {
+  buildDeadlines,
+  deadlineAlerts,
+  dueText,
+  fmtDate,
+} from "../lib/deadlines";
 
 // const cleanNum = (n) =>
 //   String(n || "")
@@ -40,7 +47,14 @@ export default function Dashboard() {
     staffCharges = [],
     attendance = [],
     invoiceHolds = [],
+    vatReturns = [],
   } = useApp();
+
+  // Deadlines overdue or coming up (P2-16)
+  const showTax = useFeature("accounts");
+  const deadlines = deadlineAlerts(
+    buildDeadlines({ settings, vatReturns, showTax }),
+  );
 
   // Months worked but not invoiced, and months on hold — last 12 months,
   // whatever month the dashboard is showing (same rules as Invoices)
@@ -202,6 +216,28 @@ export default function Dashboard() {
       />
 
       <div className="page-body">
+        {/* Deadlines overdue or due soon */}
+        {deadlines.length > 0 && (
+          <Link
+            to="/deadlines"
+            className={`block mb-4 ${deadlines.some((x) => x.status === "overdue") ? "alert-danger" : "alert-warn"}`}
+          >
+            <div className="text-sm font-medium mb-1">
+              ⚠ Deadlines — {deadlines.length} need attention
+            </div>
+            <ul className="text-xs space-y-0.5">
+              {deadlines.slice(0, 5).map((x) => (
+                <li key={x.key}>
+                  <b>{dueText(x)}</b> · {x.title} ({fmtDate(x.due)})
+                </li>
+              ))}
+              {deadlines.length > 5 && (
+                <li>…and {deadlines.length - 5} more</li>
+              )}
+            </ul>
+          </Link>
+        )}
+
         {/* KPIs */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           <MetricCard
