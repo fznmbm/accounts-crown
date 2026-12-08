@@ -402,7 +402,12 @@ export default function Settings() {
   const curFy = financialYear(now, acc);
 
   const save = () => {
-    setSettings({ ...form, vatRate: Number(form.vatRate) });
+    // Deadlines are saved from the Deadlines page — always keep the latest
+    setSettings({
+      ...form,
+      deadlines: settings?.deadlines,
+      vatRate: Number(form.vatRate),
+    });
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);
   };
@@ -416,7 +421,7 @@ export default function Settings() {
     });
     if (confirmed) {
       setForm({ ...DEFAULT_SETTINGS });
-      setSettings({ ...DEFAULT_SETTINGS });
+      setSettings({ ...DEFAULT_SETTINGS, deadlines: settings?.deadlines });
     }
   };
 
@@ -781,6 +786,63 @@ export default function Settings() {
                 Current financial year: <b>{fmtDay(curFy.start)}</b> to{" "}
                 <b>{fmtDay(curFy.end)}</b>
               </p>
+
+              {/* Deadlines (P2-16) */}
+              <FormGrid cols={3}>
+                <FormField
+                  label="Confirmation statement review date"
+                  hint="On the Companies House reminder"
+                >
+                  <div className="flex gap-2">
+                    <input
+                      className="input w-20"
+                      type="number"
+                      inputMode="numeric"
+                      min="1"
+                      max="31"
+                      placeholder="Day"
+                      value={acc.confirmationDay}
+                      onChange={fa("confirmationDay")}
+                    />
+                    <select
+                      className="input"
+                      value={acc.confirmationMonth}
+                      onChange={fa("confirmationMonth")}
+                    >
+                      <option value="">Month</option>
+                      {MONTHS.map((m, i) => (
+                        <option key={m} value={i}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </FormField>
+                <FormField
+                  label="Remind me about deadlines"
+                  hint="Days before (company and tax)"
+                >
+                  <input
+                    className="input"
+                    type="number"
+                    inputMode="numeric"
+                    value={acc.deadlineRemindDays}
+                    onChange={fa("deadlineRemindDays", true)}
+                  />
+                </FormField>
+                {acc.payeFrequency !== "none" && (
+                  <FormField label="Benefits in kind">
+                    <label className="flex items-center gap-2 text-sm pt-2">
+                      <input
+                        type="checkbox"
+                        checked={!!acc.p11d}
+                        onChange={fa("p11d")}
+                      />
+                      Company car, health cover etc. (P11D)
+                    </label>
+                  </FormField>
+                )}
+              </FormGrid>
 
               {/* Home office */}
               <div className="pt-2 border-t border-gray-100 dark:border-gray-700">
