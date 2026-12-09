@@ -406,6 +406,7 @@ export default function Settings() {
     setSettings({
       ...form,
       deadlines: settings?.deadlines,
+      homeMileage: settings?.homeMileage,
       vatRate: Number(form.vatRate),
     });
     setSaved(true);
@@ -421,7 +422,11 @@ export default function Settings() {
     });
     if (confirmed) {
       setForm({ ...DEFAULT_SETTINGS });
-      setSettings({ ...DEFAULT_SETTINGS, deadlines: settings?.deadlines });
+      setSettings({
+        ...DEFAULT_SETTINGS,
+        deadlines: settings?.deadlines,
+        homeMileage: settings?.homeMileage,
+      });
     }
   };
 

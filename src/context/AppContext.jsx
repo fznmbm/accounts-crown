@@ -1033,6 +1033,64 @@ const hmrcPaymentToDb = (h, uid) => ({
   created_at: h.createdAt || Date.now(),
 });
 
+// Household bill for the home-office claim (P2-10) — a record, not a cost
+const billFromDb = (b) => ({
+  id: b.id,
+  billDate: b.bill_date || "",
+  billType: b.bill_type || "Other",
+  supplier: b.supplier || "",
+  amount: Number(b.amount) || 0,
+  periodFrom: b.period_from || "",
+  periodTo: b.period_to || "",
+  receiptPath: b.receipt_path || "",
+  receiptName: b.receipt_name || "",
+  notes: b.notes || "",
+  createdAt: b.created_at,
+});
+const billToDb = (b, uid) => ({
+  id: b.id,
+  user_id: uid,
+  bill_date: b.billDate,
+  bill_type: b.billType || "Other",
+  supplier: b.supplier || "",
+  amount: Number(b.amount) || 0,
+  period_from: b.periodFrom || null,
+  period_to: b.periodTo || null,
+  receipt_path: b.receiptPath || "",
+  receipt_name: b.receiptName || "",
+  notes: b.notes || "",
+  created_at: b.createdAt || Date.now(),
+});
+
+// A journey in the director's own vehicle (P2-13) — a record, not a cost
+const tripFromDb = (t) => ({
+  id: t.id,
+  tripDate: t.trip_date || "",
+  fromPlace: t.from_place || "",
+  toPlace: t.to_place || "",
+  purpose: t.purpose || "",
+  miles: Number(t.miles) || 0,
+  returnTrip: !!t.return_trip,
+  vehicle: t.vehicle || "car",
+  unsure: !!t.unsure,
+  notes: t.notes || "",
+  createdAt: t.created_at,
+});
+const tripToDb = (t, uid) => ({
+  id: t.id,
+  user_id: uid,
+  trip_date: t.tripDate,
+  from_place: t.fromPlace || "",
+  to_place: t.toPlace || "",
+  purpose: t.purpose || "",
+  miles: Number(t.miles) || 0,
+  return_trip: !!t.returnTrip,
+  vehicle: t.vehicle || "car",
+  unsure: !!t.unsure,
+  notes: t.notes || "",
+  created_at: t.createdAt || Date.now(),
+});
+
 // ── Data helpers — all through the Supabase client, which refreshes the ──────
 // ── login token itself before each request ─────────────────────────────────
 const PAGE_SIZE = 1000; // Supabase returns at most 1,000 rows per request
@@ -1201,6 +1259,8 @@ export function AppProvider({ children }) {
   const [vatReturns, setRawVatReturns] = useState([]);
   const [payrollRuns, setRawPayrollRuns] = useState([]);
   const [hmrcPayments, setRawHmrcPayments] = useState([]);
+  const [householdBills, setRawHouseholdBills] = useState([]);
+  const [mileageTrips, setRawMileageTrips] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // ── Save indicator state (shown in the header by Layout) ──────────────────
@@ -1319,6 +1379,8 @@ export function AppProvider({ children }) {
           vrt,
           pyr,
           hmp,
+          hbl,
+          mlt,
         ] = await Promise.all([
           fetchAll("staff_licences", "user_id", uid),
           fetchAll("staff_training", "user_id", uid),
@@ -1334,6 +1396,8 @@ export function AppProvider({ children }) {
           fetchAll("vat_returns", "user_id", uid),
           fetchAll("payroll_runs", "user_id", uid),
           fetchAll("hmrc_payments", "user_id", uid),
+          fetchAll("household_bills", "user_id", uid),
+          fetchAll("mileage_trips", "user_id", uid),
         ]);
         setRawStaffLicences(
           (lic.data || [])
@@ -1399,6 +1463,18 @@ export function AppProvider({ children }) {
             .sort((a, b) => (b.paidDate || "").localeCompare(a.paidDate || "")),
         );
         if (hmp.error) console.error("hmrc_payments:", hmp.error);
+        setRawHouseholdBills(
+          (hbl.data || [])
+            .map(billFromDb)
+            .sort((a, b) => (b.billDate || "").localeCompare(a.billDate || "")),
+        );
+        if (hbl.error) console.error("household_bills:", hbl.error);
+        setRawMileageTrips(
+          (mlt.data || [])
+            .map(tripFromDb)
+            .sort((a, b) => (b.tripDate || "").localeCompare(a.tripDate || "")),
+        );
+        if (mlt.error) console.error("mileage_trips:", mlt.error);
 
         if (r.error) console.error("routes:", r.error);
         if (inv.error) console.error("invoices:", inv.error);
@@ -1434,6 +1510,8 @@ export function AppProvider({ children }) {
           "VAT returns": vrt,
           payroll: pyr,
           "HMRC payments": hmp,
+          "household bills": hbl,
+          "mileage trips": mlt,
         })
           .filter(([, res]) => res.error)
           .map(([name]) => name);
@@ -1549,6 +1627,8 @@ export function AppProvider({ children }) {
     vatReturns,
     payrollRuns,
     hmrcPayments,
+    householdBills,
+    mileageTrips,
   };
 
   // ── Closed months (Month Close) ─────────────────────────────────────────
@@ -1902,6 +1982,28 @@ export function AppProvider({ children }) {
       sort: (a, b) => (b.paidDate || "").localeCompare(a.paidDate || ""),
     },
   );
+  const setHouseholdBills = makeSetter(
+    "householdBills",
+    "household_bills",
+    billToDb,
+    billFromDb,
+    setRawHouseholdBills,
+    {
+      entity: "bill",
+      sort: (a, b) => (b.billDate || "").localeCompare(a.billDate || ""),
+    },
+  );
+  const setMileageTrips = makeSetter(
+    "mileageTrips",
+    "mileage_trips",
+    tripToDb,
+    tripFromDb,
+    setRawMileageTrips,
+    {
+      entity: "trip",
+      sort: (a, b) => (b.tripDate || "").localeCompare(a.tripDate || ""),
+    },
+  );
 
   const saveStaff = makeSetter(
     "staff",
@@ -2074,6 +2176,10 @@ export function AppProvider({ children }) {
         setPayrollRuns,
         hmrcPayments,
         setHmrcPayments,
+        householdBills,
+        setHouseholdBills,
+        mileageTrips,
+        setMileageTrips,
       }}
     >
       {children}

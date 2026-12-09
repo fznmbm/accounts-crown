@@ -39,6 +39,7 @@ export const NOT_ON_VAT_DEFAULT = [
   "Vehicle tax & MOT",
   "Licensing & badges",
   "Use of home",
+  "Mileage allowance",
 ];
 
 // Flat rate only: categories that count as "goods" for HMRC's limited cost

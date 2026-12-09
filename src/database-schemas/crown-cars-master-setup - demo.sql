@@ -1691,3 +1691,88 @@ select table_name, column_name from information_schema.columns
  where table_schema = 'public'
    and table_name in ('payroll_runs', 'hmrc_payments')
  order by table_name, ordinal_position;
+
+
+-- ============================================================
+-- 25. UPDATE 2026-12-09 — Home office bills and mileage log (P2-10 to P2-13)
+-- Records for the accountant, not company costs: the accountant decides
+-- what can be claimed, and only their yearly figures become expenses
+-- (kept in settings.homeMileage). Bill photos use the private receipt
+-- storage, like expenses.
+-- household_bills: one row per household bill (electricity, gas, …)
+-- mileage_trips:   one row per journey in the director's own vehicle
+-- Add to ALL THREE master files and run on every live database.
+-- ============================================================
+
+create table if not exists public.household_bills (
+  id            text primary key default gen_random_uuid()::text,
+  user_id       uuid not null,
+  bill_date     date not null,
+  bill_type     text not null default 'Other',
+  supplier      text not null default '',
+  amount        numeric(12,2) not null default 0,
+  period_from   date,
+  period_to     date,
+  receipt_path  text not null default '',
+  receipt_name  text not null default '',
+  notes         text not null default '',
+  created_at    bigint not null default (extract(epoch from now()) * 1000)::bigint,
+  updated_at    timestamptz not null default now(),
+  created_by    uuid default auth.uid(),
+  updated_by    uuid
+);
+
+create index if not exists household_bills_user_date_idx
+  on public.household_bills (user_id, bill_date);
+
+alter table public.household_bills enable row level security;
+drop policy if exists data_access on public.household_bills;
+create policy data_access on public.household_bills
+  for all to authenticated
+  using ((user_id = auth.uid()) or is_workspace_member(user_id))
+  with check ((user_id = auth.uid()) or is_workspace_member(user_id));
+
+drop trigger if exists trg_stamp_row on public.household_bills;
+create trigger trg_stamp_row
+  before insert or update on public.household_bills
+  for each row execute function public.stamp_row();
+
+create table if not exists public.mileage_trips (
+  id           text primary key default gen_random_uuid()::text,
+  user_id      uuid not null,
+  trip_date    date not null,
+  from_place   text not null default '',
+  to_place     text not null default '',
+  purpose      text not null default '',
+  miles        numeric(8,1) not null default 0,
+  return_trip  boolean not null default false,
+  vehicle      text not null default 'car'
+               check (vehicle in ('car','motorcycle','bicycle')),
+  unsure       boolean not null default false,
+  notes        text not null default '',
+  created_at   bigint not null default (extract(epoch from now()) * 1000)::bigint,
+  updated_at   timestamptz not null default now(),
+  created_by   uuid default auth.uid(),
+  updated_by   uuid
+);
+
+create index if not exists mileage_trips_user_date_idx
+  on public.mileage_trips (user_id, trip_date);
+
+alter table public.mileage_trips enable row level security;
+drop policy if exists data_access on public.mileage_trips;
+create policy data_access on public.mileage_trips
+  for all to authenticated
+  using ((user_id = auth.uid()) or is_workspace_member(user_id))
+  with check ((user_id = auth.uid()) or is_workspace_member(user_id));
+
+drop trigger if exists trg_stamp_row on public.mileage_trips;
+create trigger trg_stamp_row
+  before insert or update on public.mileage_trips
+  for each row execute function public.stamp_row();
+
+-- Check: should list both new tables' columns
+select table_name, column_name from information_schema.columns
+ where table_schema = 'public'
+   and table_name in ('household_bills', 'mileage_trips')
+ order by table_name, ordinal_position;

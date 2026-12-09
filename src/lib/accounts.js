@@ -62,6 +62,7 @@ export const DEFAULT_EXPENSE_CATEGORIES = [
   "Parking & tolls",
   "Uniform & equipment",
   "Use of home",
+  "Mileage allowance",
   "Other",
 ];
 

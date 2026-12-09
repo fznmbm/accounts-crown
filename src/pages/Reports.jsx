@@ -14,6 +14,7 @@ import {
 } from "../lib/utils";
 import { getMonthMoney } from "../lib/money";
 import { monthCosts } from "../lib/payroll";
+import { monthEstimate, homeMileageSettings } from "../lib/homeMileage";
 
 // ── CSV helpers ──────────────────────────────────────────────────────────────
 function downloadCSV(filename, rows) {
@@ -155,7 +156,10 @@ export default function Reports() {
     settings,
     expenses = [],
     payrollRuns = [],
+    householdBills = [],
+    mileageTrips = [],
   } = useApp();
+  const showHmEst = accountsOn && homeMileageSettings(settings).showEstimates;
 
   // ── Journey report state ──────────────────────────────────────────────────
   const [journeyRouteId, setJourneyRouteId] = useState("");
@@ -193,7 +197,18 @@ export default function Reports() {
     const c = accountsOn
       ? monthCosts({ month: i, year, expenses, payrollRuns, settings })
       : { expenses: 0, payroll: 0 };
+    // Home & mileage estimate (greyed, not taken off profit) — P2-13
+    const est = accountsOn
+      ? monthEstimate({
+          month: i,
+          year,
+          bills: householdBills,
+          trips: mileageTrips,
+          settings,
+        })
+      : null;
     return {
+      hmEst: est,
       expCost: c.expenses,
       payCost: c.payroll,
       netProfit: m.earnedProfit - c.expenses - c.payroll,
@@ -219,8 +234,10 @@ export default function Reports() {
       expCost: a.expCost + m.expCost,
       payCost: a.payCost + m.payCost,
       netProfit: a.netProfit + m.netProfit,
+      hmEst: a.hmEst + (m.hmEst || 0),
     }),
     {
+      hmEst: 0,
       expCost: 0,
       payCost: 0,
       netProfit: 0,
@@ -485,7 +502,7 @@ export default function Reports() {
               label="Net profit (after costs)"
               value={fmt(totals.netProfit)}
               color={totals.netProfit >= 0 ? "green" : "red"}
-              sub={`Costs ${fmt(totals.expCost)} · payroll ${fmt(totals.payCost)}`}
+              sub={`Costs ${fmt(totals.expCost)} · payroll ${fmt(totals.payCost)}${showHmEst ? ` · home & mileage est. ${fmt(totals.hmEst)} not included` : ""}`}
             />
           )}
         </div>
@@ -519,6 +536,7 @@ export default function Reports() {
                     ...(accountsOn
                       ? ["Company costs", "Payroll", "Net profit"]
                       : []),
+                    ...(showHmEst ? ["Home & mileage (est.)"] : []),
                   ].map((h, i) => (
                     <th key={h} className={i === 0 ? "th" : "th-r"}>
                       {h}
@@ -578,6 +596,11 @@ export default function Reports() {
                         </td>
                       </>
                     )}
+                    {showHmEst && (
+                      <td className="td-r italic text-gray-400 dark:text-gray-500">
+                        {m.hmEst == null ? "—" : fmt(m.hmEst)}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -619,6 +642,11 @@ export default function Reports() {
                         {fmt(totals.netProfit)}
                       </td>
                     </>
+                  )}
+                  {showHmEst && (
+                    <td className="td-r italic text-gray-400 dark:text-gray-500">
+                      {fmt(totals.hmEst)}
+                    </td>
                   )}
                 </tr>
               </tfoot>

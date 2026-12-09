@@ -33,6 +33,7 @@ import Expenses from "./pages/Expenses";
 import Vat from "./pages/Vat";
 import Deadlines from "./pages/Deadlines";
 import PayrollHmrc from "./pages/PayrollHmrc";
+import HomeMileage from "./pages/HomeMileage";
 import AddonGate from "./components/AddonGate";
 import Signup from "./pages/Signup";
 import ForgotPassword from "./pages/ForgotPassword";
@@ -84,6 +85,14 @@ function ProtectedRoutes() {
                 element={
                   <AddonGate feature="accounts">
                     <PayrollHmrc />
+                  </AddonGate>
+                }
+              />
+              <Route
+                path="home-mileage"
+                element={
+                  <AddonGate feature="accounts">
+                    <HomeMileage />
                   </AddonGate>
                 }
               />
