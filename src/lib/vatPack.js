@@ -90,7 +90,10 @@ export const packName = (v, company) =>
  * Builds the pack. Returns { blob, fileName, missing, failed }.
  * onProgress(done, total) is called as receipts download.
  */
-export async function buildVatPack(v, { company = "", onProgress } = {}) {
+export async function buildVatPack(
+  v,
+  { company = "", onProgress, skipReceipts = false } = {},
+) {
   const zip = new JSZip();
   const base = packName(v, company);
   const scheme = v.scheme;
@@ -147,7 +150,8 @@ export async function buildVatPack(v, { company = "", onProgress } = {}) {
   const failed = [];
   let done = 0;
   onProgress?.(0, wanted.length);
-  const queue = [...wanted];
+  // The accountant pack (P2-17) adds receipts itself
+  const queue = skipReceipts ? [] : [...wanted];
   const worker = async () => {
     while (queue.length) {
       const w = queue.shift();
@@ -196,7 +200,9 @@ export async function buildVatPack(v, { company = "", onProgress } = {}) {
           : receiptName.get(l.ref.id)
             ? `receipts/${receiptName.get(l.ref.id)}`
             : l.receiptPath
-              ? "COULDN'T DOWNLOAD"
+              ? skipReceipts
+                ? "In expenses/receipts"
+                : "COULDN'T DOWNLOAD"
               : "MISSING",
       ]),
     ]),

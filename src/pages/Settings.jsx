@@ -407,6 +407,7 @@ export default function Settings() {
       ...form,
       deadlines: settings?.deadlines,
       homeMileage: settings?.homeMileage,
+      accountantPacks: settings?.accountantPacks,
       vatRate: Number(form.vatRate),
     });
     setSaved(true);
@@ -426,6 +427,7 @@ export default function Settings() {
         ...DEFAULT_SETTINGS,
         deadlines: settings?.deadlines,
         homeMileage: settings?.homeMileage,
+        accountantPacks: settings?.accountantPacks,
       });
     }
   };
