@@ -798,7 +798,7 @@ export default function Allocations() {
                   <option value="">Select staff…</option>
                   {pickStaff(options, c.staffId).map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name}
+                      {staffLabel(s)}
                     </option>
                   ))}
                 </select>
@@ -1475,7 +1475,7 @@ export default function Allocations() {
                     <option value="">Select…</option>
                     {pickStaff(drivers, form.regularStaffId).map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.name}
+                        {staffLabel(s)}
                       </option>
                     ))}
                   </select>
@@ -1638,7 +1638,7 @@ export default function Allocations() {
                           <option value="">Select driver…</option>
                           {pickStaff(drivers, e.staffId).map((s) => (
                             <option key={s.id} value={s.id}>
-                              {s.name}
+                              {staffLabel(s)}
                             </option>
                           ))}
                         </select>
@@ -1753,7 +1753,7 @@ export default function Allocations() {
                         <option value="">No PA</option>
                         {pickStaff(pas, form.paStaffId).map((s) => (
                           <option key={s.id} value={s.id}>
-                            {s.name}
+                            {staffLabel(s)}
                           </option>
                         ))}
                       </select>

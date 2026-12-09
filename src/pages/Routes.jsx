@@ -859,7 +859,7 @@ export default function Routes() {
                   <option value="">None</option>
                   {pickStaff(drivers, form.primaryDriverId).map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name}
+                      {staffLabel(s)}
                     </option>
                   ))}
                 </select>
@@ -873,7 +873,7 @@ export default function Routes() {
                   <option value="">None</option>
                   {pickStaff(pas, form.primaryPAId).map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name}
+                      {staffLabel(s)}
                     </option>
                   ))}
                 </select>

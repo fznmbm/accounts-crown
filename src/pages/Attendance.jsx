@@ -2333,7 +2333,7 @@ export default function Attendance() {
                             <option value="">Select driver…</option>
                             {pickStaff(drivers, form.driverId).map((s) => (
                               <option key={s.id} value={s.id}>
-                                {s.name}
+                                {staffLabel(s)}
                               </option>
                             ))}
                           </select>
@@ -2374,7 +2374,7 @@ export default function Attendance() {
                             <option value="">No PA</option>
                             {pickStaff(pas, form.paId).map((s) => (
                               <option key={s.id} value={s.id}>
-                                {s.name}
+                                {staffLabel(s)}
                               </option>
                             ))}
                           </select>
@@ -2524,7 +2524,7 @@ export default function Attendance() {
                               <option value="">Select driver…</option>
                               {pickStaff(drivers, form.amDriverId).map((s) => (
                                 <option key={s.id} value={s.id}>
-                                  {s.name}
+                                  {staffLabel(s)}
                                 </option>
                               ))}
                             </select>
@@ -2578,7 +2578,7 @@ export default function Attendance() {
                               <option value="">No PA</option>
                               {pickStaff(pas, form.amPaId).map((s) => (
                                 <option key={s.id} value={s.id}>
-                                  {s.name}
+                                  {staffLabel(s)}
                                 </option>
                               ))}
                             </select>
@@ -2639,7 +2639,7 @@ export default function Attendance() {
                               <option value="">Select driver…</option>
                               {pickStaff(drivers, form.pmDriverId).map((s) => (
                                 <option key={s.id} value={s.id}>
-                                  {s.name}
+                                  {staffLabel(s)}
                                 </option>
                               ))}
                             </select>
@@ -2693,7 +2693,7 @@ export default function Attendance() {
                               <option value="">No PA</option>
                               {pickStaff(pas, form.pmPaId).map((s) => (
                                 <option key={s.id} value={s.id}>
-                                  {s.name}
+                                  {staffLabel(s)}
                                 </option>
                               ))}
                             </select>
@@ -2825,7 +2825,7 @@ export default function Attendance() {
                     <option value="">Select driver…</option>
                     {pickStaff(drivers, bulkDriverId).map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.name}
+                        {staffLabel(s)}
                         {s.id === bulkRoute.primaryDriverId ? " (regular)" : ""}
                       </option>
                     ))}
