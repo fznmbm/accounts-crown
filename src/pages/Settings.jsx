@@ -498,12 +498,50 @@ export default function Settings() {
               label="Books start"
               hint="First month whose records are kept in this app. Earlier invoices count only for money still to come in — not for profit or checks. Leave blank if you've used the app from the start."
             >
-              <input
-                className="input sm:w-56"
-                type="month"
-                value={form.booksStart || ""}
-                onChange={f("booksStart")}
-              />
+              {(() => {
+                // Saved as "YYYY-MM". Two dropdowns so every browser shows the
+                // same thing (some show a month box as plain text)
+                const ok = /^\d{4}-\d{2}$/.test(form.booksStart || "");
+                const [by, bm] = ok ? form.booksStart.split("-") : ["", ""];
+                const setBooks = (y, m) =>
+                  setForm((p) => ({
+                    ...p,
+                    booksStart: y && m ? `${y}-${m}` : "",
+                  }));
+                const now = new Date().getFullYear();
+                const years = Array.from({ length: 6 }, (_, i) => now - 4 + i);
+                return (
+                  <div className="flex flex-wrap gap-2">
+                    <select
+                      className="input w-36"
+                      value={bm || ""}
+                      onChange={(e) =>
+                        setBooks(by || String(now), e.target.value)
+                      }
+                    >
+                      <option value="">Not set</option>
+                      {MONTHS.map((m, i) => (
+                        <option key={m} value={String(i + 1).padStart(2, "0")}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      className="input w-24"
+                      value={by || ""}
+                      disabled={!bm}
+                      onChange={(e) => setBooks(e.target.value, bm)}
+                    >
+                      {!by && <option value="">—</option>}
+                      {years.map((y) => (
+                        <option key={y} value={String(y)}>
+                          {y}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })()}
             </FormField>
           </div>
 
