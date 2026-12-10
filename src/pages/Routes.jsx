@@ -37,6 +37,8 @@ const EMPTY = {
   documents: [],
   operationalDays: [1, 2, 3, 4, 5],
   clientId: "",
+  operatorLicence: "",
+  bookedOn: "",
 };
 
 export default function Routes() {
@@ -56,6 +58,7 @@ export default function Routes() {
     monthCloses = [],
     invoices = [],
     pupils = [],
+    settings,
   } = useApp();
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -846,6 +849,39 @@ export default function Routes() {
                   value={form.school}
                   onChange={f("school")}
                   placeholder="Philpots Manor School"
+                />
+              </FormField>
+              <FormField
+                label="Operator licence"
+                hint="The council whose operator licence this contract runs under — used for licensing records"
+              >
+                <select
+                  className="input"
+                  value={form.operatorLicence || ""}
+                  onChange={f("operatorLicence")}
+                >
+                  <option value="">Not set</option>
+                  {[
+                    ...new Set([
+                      ...(settings?.licensingAuthorities || []),
+                      ...(form.operatorLicence ? [form.operatorLicence] : []),
+                    ]),
+                  ].map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+              <FormField
+                label="Booked on"
+                hint="Date the council booked this contract (e.g. contract or first PO date)"
+              >
+                <input
+                  className="input"
+                  type="date"
+                  value={form.bookedOn || ""}
+                  onChange={f("bookedOn")}
                 />
               </FormField>
             </FormGrid>

@@ -1776,3 +1776,15 @@ select table_name, column_name from information_schema.columns
  where table_schema = 'public'
    and table_name in ('household_bills', 'mileage_trips')
  order by table_name, ordinal_position;
+
+
+-- ============================================================
+ -- 26. UPDATE 2026-12-10 — Route operator licence and booked-on date
+-- (for the licensing booking records report)
+alter table public.routes add column if not exists operator_licence text;
+alter table public.routes add column if not exists booked_on date;
+
+-- Check: should list both new columns
+select column_name, data_type from information_schema.columns
+ where table_schema = 'public' and table_name = 'routes'
+   and column_name in ('operator_licence', 'booked_on');
