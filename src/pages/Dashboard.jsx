@@ -5,7 +5,14 @@ import PageHeader from "../components/PageHeader";
 import CustomiseDashboard from "../components/dashboard/CustomiseDashboard";
 import { SECTIONS } from "../components/dashboard/registry";
 import { useDashboardLayout } from "../lib/dashboardLayout";
-import { MONTHS, YEARS, currentMonth, currentYear } from "../lib/utils";
+import {
+  MONTHS,
+  YEARS,
+  currentMonth,
+  currentYear,
+  isBeforeBooks,
+  booksStartLabel,
+} from "../lib/utils";
 import { getMonthMoney } from "../lib/money";
 
 // The Dashboard draws its sections from components/dashboard/registry.js in
@@ -143,6 +150,15 @@ export default function Dashboard() {
       />
 
       <div className="page-body">
+        {isBeforeBooks(settings, month, year) && (
+          <div className="alert-info text-sm">
+            ℹ {MONTHS[month]} {year} is before your books start (
+            {booksStartLabel(settings)}). Only invoices still to be paid were
+            brought forward from then, so profit and staff figures for this
+            month aren't complete.
+          </div>
+        )}
+
         {hiddenUrgent.map(({ s, text }) => (
           <div
             key={s.id}

@@ -11,6 +11,7 @@ import {
   currentYear,
   cleanNum,
   getAllocTotalCost,
+  isBeforeBooks,
 } from "../lib/utils";
 import { getMonthMoney } from "../lib/money";
 import { monthCosts } from "../lib/payroll";
@@ -181,10 +182,31 @@ export default function Reports() {
   // Invoices that count: replaced (superseded) ones are left out.
   // Credit notes stay in — they're negative, so they take money off.
   const liveInvoices = invoices.filter((x) => !x.isRevised);
+  // Books start: months before it pre-date the app, so they're left out of
+  // profit (their invoices still show in Outstanding invoices below)
+  const inBooks = (x) => !isBeforeBooks(settings, x.month, x.year);
+  const booksInvoices = liveInvoices.filter(inBooks);
+  const booksAllocations = allocations.filter(inBooks);
 
   // Monthly P&L — the same calculation as the Dashboard (lib/money.js):
   // earned profit = invoiced net of VAT minus staff cost earned
   const monthly = Array.from({ length: 12 }, (_, i) => {
+    if (isBeforeBooks(settings, i, year))
+      return {
+        i,
+        beforeBooks: true,
+        hmEst: null,
+        expCost: 0,
+        payCost: 0,
+        netProfit: 0,
+        invoiced: 0,
+        netInv: 0,
+        vatColl: 0,
+        received: 0,
+        staffCost: 0,
+        profit: 0,
+        margin: null,
+      };
     const m = getMonthMoney({
       month: i,
       year,
@@ -256,11 +278,11 @@ export default function Reports() {
 
   const routeReport = routes
     .map((r) => {
-      const inv = liveInvoices.filter(
+      const inv = booksInvoices.filter(
         (x) =>
           cleanNum(x.routeNumber) === cleanNum(r.number) && x.year === year,
       );
-      const alloc = allocations.filter(
+      const alloc = booksAllocations.filter(
         (a) =>
           cleanNum(a.routeNumber) === cleanNum(r.number) && a.year === year,
       );
@@ -329,7 +351,7 @@ export default function Reports() {
     { label: "Q3 (Jul–Sep)", months: [6, 7, 8] },
     { label: "Q4 (Oct–Dec)", months: [9, 10, 11] },
   ].map((q) => {
-    const inv = liveInvoices.filter(
+    const inv = booksInvoices.filter(
       (x) => q.months.includes(x.month) && x.year === year,
     );
     return {
@@ -550,7 +572,14 @@ export default function Reports() {
                     key={m.i}
                     className={`tr ${m.invoiced === 0 && m.staffCost === 0 ? "opacity-30" : ""}`}
                   >
-                    <td className="td font-medium">{MONTHS_SHORT[m.i]}</td>
+                    <td className="td font-medium">
+                      {MONTHS_SHORT[m.i]}
+                      {m.beforeBooks && (
+                        <span className="block text-[10px] font-normal text-gray-400">
+                          before books
+                        </span>
+                      )}
+                    </td>
                     <td className="td-r text-gray-600 dark:text-gray-400">
                       {dash(m.invoiced)}
                     </td>
@@ -740,13 +769,13 @@ export default function Reports() {
                 <tbody className={divRow}>
                   {routeReport.map((r) => {
                     const monthlyData = Array.from({ length: 12 }, (_, i) => {
-                      const inv = liveInvoices.filter(
+                      const inv = booksInvoices.filter(
                         (x) =>
                           cleanNum(x.routeNumber) === cleanNum(r.number) &&
                           x.month === i &&
                           x.year === year,
                       );
-                      const alloc = allocations.filter(
+                      const alloc = booksAllocations.filter(
                         (a) =>
                           cleanNum(a.routeNumber) === cleanNum(r.number) &&
                           a.month === i &&

@@ -422,9 +422,10 @@ export default function Settings() {
       confirmLabel: "Reset",
     });
     if (confirmed) {
-      setForm({ ...DEFAULT_SETTINGS });
+      setForm({ ...DEFAULT_SETTINGS, booksStart: settings?.booksStart });
       setSettings({
         ...DEFAULT_SETTINGS,
+        booksStart: settings?.booksStart,
         deadlines: settings?.deadlines,
         homeMileage: settings?.homeMileage,
         accountantPacks: settings?.accountantPacks,
@@ -493,6 +494,17 @@ export default function Settings() {
                 />
               </FormField>
             </FormGrid>
+            <FormField
+              label="Books start"
+              hint="First month whose records are kept in this app. Earlier invoices count only for money still to come in — not for profit or checks. Leave blank if you've used the app from the start."
+            >
+              <input
+                className="input sm:w-56"
+                type="month"
+                value={form.booksStart || ""}
+                onChange={f("booksStart")}
+              />
+            </FormField>
           </div>
 
           {/* Logo */}

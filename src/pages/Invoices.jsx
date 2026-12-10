@@ -20,6 +20,7 @@ import {
   cleanNum,
   invoiceKey,
   liveInvoiceFor,
+  isBeforeBooks,
 } from "../lib/utils";
 // invoiceGenerator (HTML popup) removed — ZIP generation uses invoicePDFBlob exclusively
 //import { generateInvoicePDF } from "../lib/invoiceGenerator";
@@ -867,6 +868,14 @@ export default function Invoices() {
         </span>
       )}
       {inv.isRevised && <span className="chip-red text-xs">superseded</span>}
+      {isBeforeBooks(settings, inv.month, inv.year) && (
+        <span
+          className="chip-gray text-xs"
+          title="Before your books start — counts only for money still to come in"
+        >
+          brought forward
+        </span>
+      )}
       {inv.originalInvoiceId && inv.type !== "credit_note" && (
         <span className="chip-blue text-xs">revised</span>
       )}

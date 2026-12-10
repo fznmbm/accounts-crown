@@ -48,6 +48,24 @@ export const currentYear = () => new Date().getFullYear();
 // Returns "March 2026" style label
 export const periodLabel = (month, year) => `${MONTHS[month]} ${year}`;
 
+// ── Books start ──────────────────────────────────────────────────────────────
+// settings.booksStart = "YYYY-MM", the first month whose records are kept in
+// the app. Blank = all months (the default). Months before it pre-date the
+// app: their invoices are "brought forward" — they count for money still to
+// come in, but not for profit, staff costs or checks.
+export const booksStartKey = (settings) => {
+  const m = /^(\d{4})-(\d{2})$/.exec(settings?.booksStart || "");
+  return m ? Number(m[1]) * 12 + Number(m[2]) - 1 : null;
+};
+export const isBeforeBooks = (settings, month, year) => {
+  const k = booksStartKey(settings);
+  return k != null && Number(year) * 12 + Number(month) < k;
+};
+export const booksStartLabel = (settings) => {
+  const k = booksStartKey(settings);
+  return k == null ? "" : `${MONTHS[k % 12]} ${Math.floor(k / 12)}`;
+};
+
 // ── Invoice number matching (B-30) ───────────────────────────────────────────
 // One key per invoice: "INV-1407", "1407" and "Route 1407" all match, but a
 // revision ("5012-R1") and a credit note ("CN-5012", "CN-5012-2") each keep
