@@ -1735,7 +1735,7 @@ select table_name, column_name from information_schema.columns
 -- ============================================================
  -- 26. UPDATE 2026-12-10 — Route operator licence and booked-on date
 -- (for the licensing booking records report)
-alter table public.routes add column if not exists operator_licence text;
+
 alter table public.routes add column if not exists booked_on date;
 
 -- Check: should list both new columns

@@ -60,7 +60,7 @@ const routeFromDb = (r) => ({
   notes: r.notes,
   documents: r.documents || [],
   clientId: r.client_id || null,
-  operatorLicence: r.operator_licence || "",
+
   bookedOn: r.booked_on || "",
   createdAt: r.created_at,
 });
@@ -84,7 +84,7 @@ const routeToDb = (r, uid) => ({
   notes: r.notes,
   documents: r.documents || [],
   client_id: r.clientId || null,
-  operator_licence: r.operatorLicence || null,
+
   booked_on: r.bookedOn || null,
   created_at: r.createdAt,
 });
