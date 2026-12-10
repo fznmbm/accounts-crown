@@ -92,6 +92,8 @@ export default function InvoiceSubmissions() {
   const [showApproveModal, setShowApproveModal] = useState(null);
   const [approveAmount, setApproveAmount] = useState("");
   const [approveRef, setApproveRef] = useState("");
+  const [approveDate, setApproveDate] = useState("");
+  const [approveNoPay, setApproveNoPay] = useState(false);
 
   const filtered = useMemo(
     () =>
@@ -138,6 +140,8 @@ export default function InvoiceSubmissions() {
     setApproveRef(
       `INV-${sub.staffName?.split(" ")[0].toUpperCase()}-${MONTHS_SHORT[sub.month]}-${sub.year}`,
     );
+    setApproveDate(new Date().toISOString().split("T")[0]);
+    setApproveNoPay(false);
     setShowApproveModal(sub);
   };
 
@@ -145,45 +149,56 @@ export default function InvoiceSubmissions() {
     const sub = showApproveModal;
     const amount = parseFloat(approveAmount) || 0;
     const staffMember = staff.find((s) => s.id === sub.staffId);
+    if (!approveNoPay && !approveDate)
+      return toast.error("Enter the date it was paid.");
 
-    // Create payment record
-    const payment = {
-      id: uid(),
-      staffId: sub.staffId,
-      amount,
-      date: new Date().toISOString().split("T")[0],
-      type: "bank_transfer",
-      month: sub.month,
-      year: sub.year,
-      reference: approveRef,
-      notes: `Approved from portal submission — ${MONTHS[sub.month]} ${sub.year}`,
-      allocationIds: [],
-      periodMonth: sub.month,
-      periodYear: sub.year,
-      isExternal: !staffMember,
-      externalName: !staffMember ? sub.staffName : "",
-      createdAt: Date.now(),
-    };
-    await setPayments([...payments, payment]);
+    // Create the payment record, dated when it was actually paid — unless
+    // the payment is recorded separately in Staff Payments
+    const payment = approveNoPay
+      ? null
+      : {
+          id: uid(),
+          staffId: sub.staffId,
+          amount,
+          date: approveDate,
+          type: "bank_transfer",
+          month: sub.month,
+          year: sub.year,
+          reference: approveRef,
+          notes: `Approved from portal submission — ${MONTHS[sub.month]} ${sub.year}`,
+          allocationIds: [],
+          periodMonth: sub.month,
+          periodYear: sub.year,
+          isExternal: !staffMember,
+          externalName: !staffMember ? sub.staffName : "",
+          createdAt: Date.now(),
+        };
+    if (payment) {
+      const paid = await setPayments([...payments, payment]);
+      if (!paid) return;
+    }
 
     // Update submission status
-    await setSubmissions(
+    const saved = await setSubmissions(
       submissions.map((s) =>
         s.id === sub.id
           ? {
               ...s,
               status: "approved",
               approvedAt: Date.now(),
-              paymentId: payment.id,
+              paymentId: payment?.id || null,
             }
           : s,
       ),
     );
+    if (!saved) return;
 
     setShowApproveModal(null);
     if (viewing?.id === sub.id) setViewing({ ...sub, status: "approved" });
     toast.success(
-      `Approved. Payment record of ${fmt(amount)} created for ${sub.staffName}.`,
+      payment
+        ? `Approved. Payment of ${fmt(amount)} recorded for ${sub.staffName}.`
+        : `Approved. No payment created — record it in Staff Payments.`,
     );
   };
 
@@ -1566,32 +1581,61 @@ export default function InvoiceSubmissions() {
               </p>
             </div>
 
-            <FormField
-              label="Payment amount (£)"
-              hint="Adjust if different from claimed amount"
-            >
+            <label className="flex items-start gap-2 text-sm cursor-pointer">
               <input
-                className="input"
-                type="number"
-                min="0"
-                step="0.01"
-                value={approveAmount}
-                onChange={(e) => setApproveAmount(e.target.value)}
+                type="checkbox"
+                className="mt-0.5"
+                checked={approveNoPay}
+                onChange={(e) => setApproveNoPay(e.target.checked)}
               />
-            </FormField>
+              <span>
+                Payment recorded separately — don't create one
+                <span className="block text-xs text-gray-500 dark:text-gray-400">
+                  Tick if it's already in Staff Payments, or not paid yet
+                </span>
+              </span>
+            </label>
 
-            <FormField label="Payment reference">
-              <input
-                className="input font-mono"
-                value={approveRef}
-                onChange={(e) => setApproveRef(e.target.value)}
-              />
-            </FormField>
+            {!approveNoPay && (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <FormField
+                    label="Payment amount (£)"
+                    hint="Adjust if different from claimed"
+                  >
+                    <input
+                      className="input"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={approveAmount}
+                      onChange={(e) => setApproveAmount(e.target.value)}
+                    />
+                  </FormField>
+                  <FormField label="Paid on" hint="Date it left the bank">
+                    <input
+                      className="input"
+                      type="date"
+                      value={approveDate}
+                      onChange={(e) => setApproveDate(e.target.value)}
+                    />
+                  </FormField>
+                </div>
+
+                <FormField label="Payment reference">
+                  <input
+                    className="input font-mono"
+                    value={approveRef}
+                    onChange={(e) => setApproveRef(e.target.value)}
+                  />
+                </FormField>
+              </>
+            )}
 
             <div className="p-3 bg-blue-50 dark:bg-blue-900/10 border border-blue-200 dark:border-blue-800 rounded-lg text-xs text-blue-700 dark:text-blue-400">
-              ℹ This will create a payment record of{" "}
-              {fmt(parseFloat(approveAmount) || 0)} in Staff Payments for{" "}
-              {showApproveModal.staffName}.
+              {approveNoPay
+                ? "ℹ The submission is marked approved. No payment is created."
+                : `ℹ This will record a payment of ${fmt(parseFloat(approveAmount) || 0)} to ${showApproveModal.staffName}, paid on ${approveDate ? new Date(approveDate).toLocaleDateString("en-GB") : "—"}.`}
             </div>
           </div>
           <ModalFooter>
@@ -1602,7 +1646,7 @@ export default function InvoiceSubmissions() {
               Cancel
             </button>
             <button className="btn-primary" onClick={confirmApprove}>
-              ✓ Approve & create payment
+              {approveNoPay ? "✓ Approve" : "✓ Approve & record payment"}
             </button>
           </ModalFooter>
         </Modal>
