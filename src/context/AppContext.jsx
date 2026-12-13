@@ -62,6 +62,14 @@ const routeFromDb = (r) => ({
   clientId: r.client_id || null,
 
   bookedOn: r.booked_on || "",
+  // Different regular staff for the PM half, each half with its own pay
+  splitStaff: r.split_staff || false,
+  pmDriverId: r.pm_driver_id || "",
+  pmPaId: r.pm_pa_id || "",
+  amDriverRate: r.am_driver_rate ?? "",
+  pmDriverRate: r.pm_driver_rate ?? "",
+  amPaRate: r.am_pa_rate ?? "",
+  pmPaRate: r.pm_pa_rate ?? "",
   createdAt: r.created_at,
 });
 const routeToDb = (r, uid) => ({
@@ -86,6 +94,21 @@ const routeToDb = (r, uid) => ({
   client_id: r.clientId || null,
 
   booked_on: r.bookedOn || null,
+  split_staff: !!r.splitStaff,
+  pm_driver_id: r.splitStaff ? r.pmDriverId || null : null,
+  pm_pa_id: r.splitStaff ? r.pmPaId || null : null,
+  am_driver_rate:
+    r.amDriverRate === "" || r.amDriverRate == null
+      ? null
+      : Number(r.amDriverRate),
+  pm_driver_rate:
+    r.pmDriverRate === "" || r.pmDriverRate == null
+      ? null
+      : Number(r.pmDriverRate),
+  am_pa_rate:
+    r.amPaRate === "" || r.amPaRate == null ? null : Number(r.amPaRate),
+  pm_pa_rate:
+    r.pmPaRate === "" || r.pmPaRate == null ? null : Number(r.pmPaRate),
   created_at: r.createdAt,
 });
 
@@ -376,6 +399,8 @@ const attendanceFromDb = (a) => ({
   status: a.status || "ran",
   daysValue: a.days_value ?? 1,
   isSplitRun: a.is_split_run || false,
+  // Pay recorded on the day for covers / external staff
+  payRates: a.pay_rates || null,
   amDriverId: a.am_driver_id,
   amDriverName: a.am_driver_name,
   pmDriverId: a.pm_driver_id,
@@ -412,6 +437,7 @@ const attendanceToDb = (a, uid) => ({
   status: a.status || "ran",
   days_value: a.daysValue ?? 1,
   is_split_run: a.isSplitRun || false,
+  pay_rates: a.payRates && Object.keys(a.payRates).length ? a.payRates : null,
   am_driver_id: a.amDriverId || null,
   am_driver_name: a.amDriverName || null,
   pm_driver_id: a.pmDriverId || null,

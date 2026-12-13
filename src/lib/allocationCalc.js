@@ -30,7 +30,7 @@ export const routeMonthRecords = (attendance, route, month, year) => {
  * Returns the allocation's fields (no id / createdAt), or null when nobody
  * drove it. records: routeMonthRecords(...).
  */
-export function calcAllocation({ route, records, staff = [], month, year }) {
+function calcBase({ route, records, staff = [], month, year }) {
   const opRecords = records;
   if (!opRecords.length) return null;
 
@@ -229,6 +229,270 @@ export function calcAllocation({ route, records, staff = [], month, year }) {
   };
 }
 
+// ── Split AM/PM staff and prices recorded on the day ────────────────────────
+// A route can have different regular staff for the PM half (route.splitStaff),
+// each half with its own pay. A cover or external person's pay can be recorded
+// on the day (attendance.payRates: driver / pa for a whole day, amDriver /
+// pmDriver / amPa / pmPa for a half). Without either, the allocation is
+// exactly what calcBase gives.
+
+const num = (v) =>
+  v === "" || v == null || isNaN(Number(v)) ? null : Number(v);
+const dayPrice = (a, key) => num(a.payRates?.[key]);
+const hasDayPrices = (records) =>
+  records.some(
+    (a) => a.payRates && Object.values(a.payRates).some((v) => num(v) != null),
+  );
+
+/** The pieces of work on one day: { role, leg, staffId, name, isExternal,
+ *  days, price } — leg "day" | "am" | "pm"; price = recorded pay or null */
+function dayUnits(a) {
+  const out = [];
+  const push = (role, leg, staffId, name, isExternal, days, price) => {
+    if (!staffId && !name) return;
+    out.push({
+      role,
+      leg,
+      staffId: staffId || "",
+      name: name || "",
+      isExternal: !!isExternal || !staffId,
+      days,
+      price,
+    });
+  };
+  if (a.isSplitRun) {
+    const pmSet = a.pmDriverId || a.pmDriverName;
+    push(
+      "driver",
+      "am",
+      a.amDriverId,
+      a.amDriverName,
+      false,
+      0.5,
+      dayPrice(a, "amDriver"),
+    );
+    push(
+      "driver",
+      "pm",
+      pmSet ? a.pmDriverId : a.amDriverId,
+      pmSet ? a.pmDriverName : a.amDriverName,
+      false,
+      0.5,
+      dayPrice(a, "pmDriver"),
+    );
+    push("pa", "am", a.amPaId, a.amPaName, false, 0.5, dayPrice(a, "amPa"));
+    push("pa", "pm", a.pmPaId, a.pmPaName, false, 0.5, dayPrice(a, "pmPa"));
+    return out;
+  }
+  const days = a.status === "half_day" ? 0.5 : (a.daysValue ?? 1);
+  push(
+    "driver",
+    "day",
+    a.driverId,
+    a.isExternalDriver ? a.externalDriverName : a.driverName,
+    a.isExternalDriver,
+    days,
+    dayPrice(a, "driver"),
+  );
+  const paDays = a.daysValue ?? 1;
+  if (a.paId)
+    push("pa", "day", a.paId, a.paName, false, paDays, dayPrice(a, "pa"));
+  else if (a.isExternalPA && a.externalPAName)
+    push("pa", "day", null, a.externalPAName, true, paDays, dayPrice(a, "pa"));
+  else if (a.paName)
+    push("pa", "day", null, a.paName, false, paDays, dayPrice(a, "pa"));
+  return out;
+}
+
+/** Groups units into allocation lines: one per person, role, kind and rate */
+function toLines(units, staff) {
+  const lines = new Map();
+  units.forEach((u) => {
+    const amount = u.amount;
+    const rate = u.days > 0 ? r2(amount / u.days) : 0;
+    const k = `${personKey(u.role, u.staffId, u.name)}|${u.kind}|${rate}|${u.priced ? 1 : 0}`;
+    const cur = lines.get(k) || {
+      id: uid(),
+      staffId: u.staffId,
+      staffName: u.name || staff.find((s) => s.id === u.staffId)?.name || "",
+      days: 0,
+      rate,
+      amount: 0,
+      isExternal: u.isExternal,
+      ...(u.role === "pa" ? { role: "pa" } : {}),
+      ...(u.kind !== "cover" ? { kind: u.kind } : {}),
+      ...(u.priced ? { priced: true } : {}),
+    };
+    cur.days += u.days;
+    lines.set(k, cur);
+  });
+  return [...lines.values()].map((c) => ({
+    ...c,
+    amount: r2(c.days * c.rate),
+  }));
+}
+
+const legacyCover = (coverEntries) => {
+  const first = coverEntries.find((c) => c.role !== "pa");
+  return {
+    tempStaffId: first?.staffId || null,
+    tempStaffName: first?.staffName || "",
+    tempDays: first?.days || 0,
+    tempRate: first?.rate || 0,
+    tempAmount: first?.amount || 0,
+  };
+};
+
+/** One-person route with prices recorded on some days: only covers change */
+function withDayPrices({ route, records, staff }, base) {
+  if (!base.regularStaffId) return base;
+  const dRate = route.driverDailyRate || 0;
+  const pRate = route.paPayRate || 0;
+  const units = [];
+  records.forEach((a) =>
+    dayUnits(a).forEach((u) => {
+      if (u.role === "driver" && u.staffId === base.regularStaffId) return;
+      if (
+        u.role === "pa" &&
+        (!route.primaryPAId || u.staffId === route.primaryPAId)
+      )
+        return;
+      const def = u.days * (u.role === "pa" ? pRate : dRate);
+      units.push({
+        ...u,
+        kind: "cover",
+        priced: u.price != null,
+        amount: u.price != null ? u.price : def,
+      });
+    }),
+  );
+  const lines = toLines(units, staff);
+  const coverEntries = [
+    ...lines.filter((c) => c.role !== "pa"),
+    ...lines.filter((c) => c.role === "pa"),
+  ];
+  return { ...base, coverEntries, ...legacyCover(coverEntries) };
+}
+
+/** Route with different regular staff for the PM half */
+function calcSplit({ route, records, staff }, base) {
+  const half = (v) => (Number(v) || 0) / 2;
+  const rates = {
+    driver: {
+      am: num(route.amDriverRate) ?? half(route.driverDailyRate),
+      pm: num(route.pmDriverRate) ?? half(route.driverDailyRate),
+    },
+    pa: {
+      am: num(route.amPaRate) ?? half(route.paPayRate),
+      pm: num(route.pmPaRate) ?? half(route.paPayRate),
+    },
+  };
+  const regular = {
+    driver: {
+      am: route.primaryDriverId || base.regularStaffId || "",
+      pm: route.pmDriverId || route.primaryDriverId || "",
+    },
+    pa: {
+      am: route.primaryPAId || "",
+      pm: route.pmPaId || route.primaryPAId || "",
+    },
+  };
+  const hasPA = !!(regular.pa.am || regular.pa.pm);
+
+  const units = [];
+  records.forEach((a) =>
+    dayUnits(a).forEach((u) => {
+      if (u.role === "pa" && !hasPA) return;
+      // A whole day on a split route counts as its AM and PM halves
+      const legs =
+        u.leg === "day" && u.days >= 1
+          ? [
+              {
+                leg: "am",
+                days: u.days / 2,
+                price: u.price != null ? u.price / 2 : null,
+              },
+              {
+                leg: "pm",
+                days: u.days / 2,
+                price: u.price != null ? u.price / 2 : null,
+              },
+            ]
+          : [
+              {
+                leg: u.leg === "day" ? "am" : u.leg,
+                days: u.days,
+                price: u.price,
+              },
+            ];
+      legs.forEach((l) => {
+        const isReg = !!u.staffId && u.staffId === regular[u.role][l.leg];
+        const kind = isReg
+          ? l.leg === "am"
+            ? "regular"
+            : "pm_regular"
+          : "cover";
+        const priced = !isReg && l.price != null;
+        units.push({
+          ...u,
+          leg: l.leg,
+          days: l.days,
+          kind,
+          priced,
+          amount: priced ? l.price : l.days * 2 * rates[u.role][l.leg],
+        });
+      });
+    }),
+  );
+
+  const regDriver = units.filter(
+    (u) => u.role === "driver" && u.kind === "regular",
+  );
+  const regPA = units.filter((u) => u.role === "pa" && u.kind === "regular");
+  const regularDays = regDriver.reduce((s, u) => s + u.days, 0);
+  const paDays = regPA.reduce((s, u) => s + u.days, 0);
+  const regularRate = r2(rates.driver.am * 2);
+  const paRate = r2(rates.pa.am * 2);
+  const lines = toLines(
+    units.filter((u) => u.kind !== "regular"),
+    staff,
+  );
+  const coverEntries = [
+    ...lines.filter((c) => c.role !== "pa"),
+    ...lines.filter((c) => c.role === "pa"),
+  ];
+  const paStaff = staff.find((s) => s.id === regular.pa.am);
+  return {
+    ...base,
+    regularStaffId: regular.driver.am,
+    regularDays,
+    regularRate,
+    regularAmount: r2(regularDays * regularRate),
+    coverEntries,
+    ...legacyCover(coverEntries),
+    paStaffId: regular.pa.am || null,
+    paStaffName: paStaff?.name || "",
+    paDays: hasPA ? paDays : 0,
+    paRate: hasPA ? paRate : 0,
+    paAmount: hasPA ? r2(paDays * paRate) : 0,
+    hasRateSplit: false,
+    notes: `Auto-generated from attendance register. Different AM/PM staff — driver AM £${r2(rates.driver.am)}, PM £${r2(rates.driver.pm)} a run${hasPA ? `; PA AM £${r2(rates.pa.am)}, PM £${r2(rates.pa.pm)} a run` : ""}.`,
+  };
+}
+
+/**
+ * The allocation attendance says a route should have for a month.
+ * Returns the allocation's fields (no id / createdAt), or null when nobody
+ * drove it. records: routeMonthRecords(...).
+ */
+export function calcAllocation(args) {
+  const base = calcBase(args);
+  if (!base) return base;
+  if (args.route.splitStaff) return calcSplit(args, base);
+  if (hasDayPrices(args.records)) return withDayPrices(args, base);
+  return base;
+}
+
 // ── Comparing an allocation with attendance ─────────────────────────────────
 
 const personKey = (role, staffId, name) =>
@@ -320,12 +584,21 @@ export function updateAllocation(existing, calc) {
   const oldCover = existing.coverEntries || [];
   const coverEntries = (calc.coverEntries || []).map((c) => {
     const role = c.role === "pa" ? "pa" : "driver";
-    const old = oldCover.find(
-      (o) =>
-        (o.role === "pa" ? "pa" : "driver") === role &&
-        personKey(role, o.staffId, o.staffName) ===
-          personKey(role, c.staffId, c.staffName),
-    );
+    const same = (o) =>
+      (o.role === "pa" ? "pa" : "driver") === role &&
+      personKey(role, o.staffId, o.staffName) ===
+        personKey(role, c.staffId, c.staffName) &&
+      (o.kind || "cover") === (c.kind || "cover");
+    // A price recorded on the day, or a PM regular's route rate, is the truth:
+    // use it (keeping the line's id when it's the same line)
+    if (c.priced || c.kind) {
+      const old = oldCover.find(
+        (o) =>
+          same(o) && !!o.priced === !!c.priced && Number(o.rate) === c.rate,
+      );
+      return old ? { ...c, id: old.id } : c;
+    }
+    const old = oldCover.find((o) => same(o) && !o.priced);
     if (!old) return c;
     return {
       ...old,

@@ -61,6 +61,11 @@ const EMPTY = {
   hasRateSplit: false,
 };
 
+// Label for a cover line: a PM regular (route with different PM staff), or
+// a cover — "£" when its price was recorded on the day in attendance
+const coverTag = (c) =>
+  `${c.kind === "pm_regular" ? "PM regular" : "cover"}${c.priced ? " £" : ""}`;
+
 export default function Allocations() {
   const {
     allocations,
@@ -1049,7 +1054,7 @@ export default function Allocations() {
                         line(
                           `c${i}`,
                           c.staffName || getStaffName(c.staffId),
-                          `cover ${c.days}d × ${fmt(c.rate)}`,
+                          `${coverTag(c)} ${c.days}d × ${fmt(c.rate)}`,
                           c.amount,
                         ),
                       )}
@@ -1064,7 +1069,7 @@ export default function Allocations() {
                         line(
                           `p${i}`,
                           c.staffName || getStaffName(c.staffId),
-                          `cover PA ${c.days}d × ${fmt(c.rate)}`,
+                          `${coverTag(c)} PA ${c.days}d × ${fmt(c.rate)}`,
                           c.amount,
                         ),
                       )}
@@ -1211,6 +1216,9 @@ export default function Allocations() {
                                         {c.staffName || getStaffName(c.staffId)}
                                       </span>
                                       <span className="text-gray-400 dark:text-gray-500 flex-shrink-0">
+                                        {c.kind || c.priced
+                                          ? `${coverTag(c)} · `
+                                          : ""}
                                         {c.days}d × {fmt(c.rate)}
                                       </span>
                                       <span className="text-gray-700 dark:text-gray-300 font-medium flex-shrink-0">
@@ -1273,7 +1281,7 @@ export default function Allocations() {
                                       key={i}
                                       className="text-[10px] text-gray-400 dark:text-gray-500 whitespace-nowrap"
                                     >
-                                      cover:{" "}
+                                      {coverTag(c)}:{" "}
                                       {c.staffName || getStaffName(c.staffId)}{" "}
                                       {c.days}d
                                     </div>

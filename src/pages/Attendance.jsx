@@ -280,6 +280,137 @@ export default function Attendance() {
     return driver?.name?.split(" ")[0] || "✓";
   };
 
+  // ── Different PM staff (route.splitStaff): every run day is a split day ──
+  const splitFor = (r) => {
+    if (!r?.splitStaff) return {};
+    const nm = (id) => staff.find((s) => s.id === id)?.name || null;
+    const amD = r.primaryDriverId || null;
+    const pmD = r.pmDriverId || r.primaryDriverId || null;
+    const amP = r.primaryPAId || null;
+    const pmP = r.pmPaId || r.primaryPAId || null;
+    return {
+      isSplitRun: true,
+      amDriverId: amD,
+      amDriverName: nm(amD),
+      pmDriverId: pmD,
+      pmDriverName: nm(pmD),
+      amPaId: amP,
+      amPaName: nm(amP),
+      pmPaId: pmP,
+      pmPaName: nm(pmP),
+    };
+  };
+
+  // ── Pay recorded on the day for covers and external staff ──
+  // Keys: driver / pa (whole day), amDriver / pmDriver / amPa / pmPa (halves)
+  const numOrNull = (v) =>
+    v === "" || v == null || isNaN(Number(v)) ? null : Number(v);
+  const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+  const whoFor = (a, key) =>
+    ({
+      driver: a.isExternalDriver
+        ? `x:${(a.externalDriverName || "").trim().toLowerCase()}`
+        : a.driverId,
+      pa: a.isExternalPA
+        ? `x:${(a.externalPAName || "").trim().toLowerCase()}`
+        : a.paId,
+      amDriver:
+        a.amDriverId ||
+        (a.amDriverName ? `x:${a.amDriverName.trim().toLowerCase()}` : ""),
+      pmDriver:
+        a.pmDriverId ||
+        (a.pmDriverName ? `x:${a.pmDriverName.trim().toLowerCase()}` : ""),
+      amPa:
+        a.amPaId || (a.amPaName ? `x:${a.amPaName.trim().toLowerCase()}` : ""),
+      pmPa:
+        a.pmPaId || (a.pmPaName ? `x:${a.pmPaName.trim().toLowerCase()}` : ""),
+    })[key] || "";
+  const nameFor = (a, key) =>
+    ({
+      driver: a.isExternalDriver ? a.externalDriverName : a.driverName,
+      pa: a.isExternalPA ? a.externalPAName : a.paName,
+      amDriver: a.amDriverName,
+      pmDriver: a.pmDriverName,
+      amPa: a.amPaName,
+      pmPa: a.pmPaName,
+    })[key] || "";
+  // The last price this person got on this route for this kind of shift
+  const lastPrice = (routeId, key, who, date) => {
+    const prev = attendance
+      .filter(
+        (a) =>
+          a.routeId === routeId &&
+          a.date < date &&
+          numOrNull(a.payRates?.[key]) != null &&
+          whoFor(a, key) === who,
+      )
+      .sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+    return prev ? Number(prev.payRates[key]) : null;
+  };
+  /** The covers / external people on a day whose pay is asked for */
+  const payItems = (f) => {
+    if (!f || f.status === "no_run") return [];
+    const r = routes.find((x) => x.id === f.routeId) || {};
+    const dRate = Number(r.driverDailyRate) || 0;
+    const pRate = Number(r.paPayRate) || 0;
+    const sp = (v) => (r.splitStaff ? numOrNull(v) : null);
+    const leg = {
+      amDriver: sp(r.amDriverRate) ?? dRate / 2,
+      pmDriver: sp(r.pmDriverRate) ?? dRate / 2,
+      amPa: sp(r.amPaRate) ?? pRate / 2,
+      pmPa: sp(r.pmPaRate) ?? pRate / 2,
+    };
+    const dayDays = f.status === "half_day" ? 0.5 : Number(f.daysValue ?? 1);
+    const def = {
+      driver: (r.splitStaff ? leg.amDriver + leg.pmDriver : dRate) * dayDays,
+      pa:
+        (r.splitStaff ? leg.amPa + leg.pmPa : pRate) * Number(f.daysValue ?? 1),
+      ...leg,
+    };
+    const pmDrv = r.splitStaff
+      ? r.pmDriverId || r.primaryDriverId
+      : r.primaryDriverId;
+    const pmPa = r.splitStaff ? r.pmPaId || r.primaryPAId : r.primaryPAId;
+    const hasPA = r.splitStaff
+      ? !!(r.primaryPAId || r.pmPaId)
+      : !!r.primaryPAId;
+    const cand = f.isSplitRun
+      ? [
+          ["amDriver", "AM driver", r.primaryDriverId],
+          ["pmDriver", "PM driver", pmDrv],
+          ...(hasPA
+            ? [
+                ["amPa", "AM PA", r.primaryPAId],
+                ["pmPa", "PM PA", pmPa],
+              ]
+            : []),
+        ]
+      : [
+          ["driver", "Driver", r.primaryDriverId],
+          ...(hasPA ? [["pa", "PA", r.primaryPAId]] : []),
+        ];
+    return cand
+      .map(([key, label, regId]) => {
+        const who = whoFor(f, key);
+        if (!who || who === "x:" || who === regId) return null;
+        return {
+          key,
+          label,
+          who,
+          name: nameFor(f, key),
+          suggested: lastPrice(r.id, key, who, f.date) ?? r2(def[key]),
+        };
+      })
+      .filter(Boolean);
+  };
+  const payValue = (f, it) =>
+    f._payWho?.[it.key] === it.who && f.payRates?.[it.key] !== undefined
+      ? f.payRates[it.key]
+      : it.suggested;
+  const hasDayPrice = (a) =>
+    !!a?.payRates &&
+    Object.values(a.payRates).some((v) => numOrNull(v) != null);
+
   // Open cell editor
   const openCell = (date, route) => {
     const existing = getAtt(date, route.id);
@@ -300,15 +431,19 @@ export default function Attendance() {
       driverId: existing?.driverId || route.primaryDriverId || "",
       driverName: existing?.driverName || primaryDriver?.name || "",
       isCoverDriver: existing?.isCoverDriver || false,
-      isSplitRun: existing?.isSplitRun || false,
+      isSplitRun: existing ? existing.isSplitRun || false : !!route.splitStaff,
       isExternalDriver: existing?.isExternalDriver || false,
       externalDriverName: existing?.externalDriverName || "",
       isExternalPA: existing?.isExternalPA || false,
       externalPAName: existing?.externalPAName || "",
       amDriverId: existing?.amDriverId || route.primaryDriverId || "",
       amDriverName: existing?.amDriverName || primaryDriver?.name || "",
-      pmDriverId: existing?.pmDriverId || "",
-      pmDriverName: existing?.pmDriverName || "",
+      pmDriverId: existing
+        ? existing.pmDriverId || ""
+        : splitFor(route).pmDriverId || "",
+      pmDriverName: existing
+        ? existing.pmDriverName || ""
+        : splitFor(route).pmDriverName || "",
       isExternalAmDriver:
         existing?.isSplitRun &&
         !existing?.amDriverId &&
@@ -331,8 +466,18 @@ export default function Attendance() {
           : false,
       amPaId: existing?.amPaId || route.primaryPAId || "",
       amPaName: existing?.amPaName || primaryPA?.name || "",
-      pmPaId: existing?.pmPaId || "",
-      pmPaName: existing?.pmPaName || "",
+      pmPaId: existing ? existing.pmPaId || "" : splitFor(route).pmPaId || "",
+      pmPaName: existing
+        ? existing.pmPaName || ""
+        : splitFor(route).pmPaName || "",
+      // Pay recorded on the day, and whose pay each entry is
+      payRates: existing?.payRates || {},
+      _payWho: Object.fromEntries(
+        Object.keys(existing?.payRates || {}).map((k) => [
+          k,
+          whoFor(existing, k),
+        ]),
+      ),
 
       paId: existing?.paId || route.primaryPAId || "",
       paName: existing?.paName || primaryPA?.name || "",
@@ -418,6 +563,13 @@ export default function Attendance() {
         form.noRunReason === "other" && noRunOtherText
           ? `other: ${noRunOtherText}`
           : form.noRunReason,
+      // Pay for covers / external staff on this day (blank = suggested)
+      payRates: Object.fromEntries(
+        payItems(form).map((it) => [
+          it.key,
+          numOrNull(payValue(form, it)) ?? it.suggested,
+        ]),
+      ),
       notes: form.notes,
       createdAt: Date.now(),
     };
@@ -505,6 +657,7 @@ export default function Attendance() {
         noRunReason: "",
         notes: "",
         createdAt: Date.now(),
+        ...splitFor(r),
       });
     });
     if (newRecords.length > 0) setAttendance([...attendance, ...newRecords]);
@@ -614,6 +767,7 @@ export default function Attendance() {
           noRunReason: "",
           notes: "",
           createdAt: Date.now(),
+          ...splitFor(r),
         });
       });
     });
@@ -1227,6 +1381,7 @@ export default function Attendance() {
               absenceReason: "",
             })),
           noRunReason: "",
+          ...splitFor(r),
         };
       }),
     );
@@ -1978,7 +2133,9 @@ export default function Attendance() {
                       const hol = isHoliday(day, route.id);
                       const att = getAtt(day, route.id);
                       const status = getCellStatus(att);
-                      const label = getCellLabel(att, route);
+                      const label =
+                        getCellLabel(att, route) +
+                        (hasDayPrice(att) ? " £" : "");
                       const isOpen =
                         editing?.date === dateKey(day) &&
                         editing?.routeId === route.id;
@@ -2800,6 +2957,48 @@ export default function Attendance() {
                         </FormField>
                       </FormGrid>
                     </div>
+                  </div>
+                )}
+
+                {/* Pay for covers / external staff on this day */}
+                {payItems(form).length > 0 && (
+                  <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/10 p-3 space-y-2">
+                    <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                      Pay for this day
+                      <span className="font-normal text-amber-700/80 dark:text-amber-400/80">
+                        {" "}
+                        — suggested from their last price on this route
+                      </span>
+                    </p>
+                    <FormGrid cols={2}>
+                      {payItems(form).map((it) => (
+                        <FormField
+                          key={it.key}
+                          label={`${it.label}: ${it.name || "—"} (£)`}
+                        >
+                          <input
+                            className="input"
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={payValue(form, it)}
+                            onChange={(e) =>
+                              setForm((p) => ({
+                                ...p,
+                                payRates: {
+                                  ...(p.payRates || {}),
+                                  [it.key]: e.target.value,
+                                },
+                                _payWho: {
+                                  ...(p._payWho || {}),
+                                  [it.key]: it.who,
+                                },
+                              }))
+                            }
+                          />
+                        </FormField>
+                      ))}
+                    </FormGrid>
                   </div>
                 )}
 

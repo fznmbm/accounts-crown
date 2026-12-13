@@ -1763,3 +1763,22 @@ notify pgrst, 'reload schema';
 select column_name from information_schema.columns
  where table_schema = 'public' and table_name = 'po_history'
  order by ordinal_position;
+
+ -- 27. UPDATE 2026-12-13 — Different AM/PM staff on a route, and pay
+-- recorded on the day for covers and external staff
+alter table public.routes add column if not exists split_staff    boolean default false;
+alter table public.routes add column if not exists pm_driver_id   text;
+alter table public.routes add column if not exists pm_pa_id       text;
+alter table public.routes add column if not exists am_driver_rate numeric;
+alter table public.routes add column if not exists pm_driver_rate numeric;
+alter table public.routes add column if not exists am_pa_rate     numeric;
+alter table public.routes add column if not exists pm_pa_rate     numeric;
+alter table public.attendance add column if not exists pay_rates  jsonb;
+
+notify pgrst, 'reload schema';
+
+-- Check: should list all 8
+select table_name, column_name from information_schema.columns
+ where table_schema = 'public'
+   and ((table_name = 'routes' and column_name in ('split_staff','pm_driver_id','pm_pa_id','am_driver_rate','pm_driver_rate','am_pa_rate','pm_pa_rate'))
+     or (table_name = 'attendance' and column_name = 'pay_rates'));

@@ -39,6 +39,13 @@ const EMPTY = {
   clientId: "",
 
   bookedOn: "",
+  splitStaff: false,
+  pmDriverId: "",
+  pmPaId: "",
+  amDriverRate: "",
+  pmDriverRate: "",
+  amPaRate: "",
+  pmPaRate: "",
 };
 
 export default function Routes() {
@@ -105,6 +112,13 @@ export default function Routes() {
       suspended: r.suspended || false,
       documents: r.documents || [],
       operationalDays: r.operationalDays || [1, 2, 3, 4, 5],
+      splitStaff: r.splitStaff || false,
+      pmDriverId: r.pmDriverId || "",
+      pmPaId: r.pmPaId || "",
+      amDriverRate: r.amDriverRate ?? "",
+      pmDriverRate: r.pmDriverRate ?? "",
+      amPaRate: r.amPaRate ?? "",
+      pmPaRate: r.pmPaRate ?? "",
     });
     setEditing(r);
     setShowModal(true);
@@ -624,6 +638,16 @@ export default function Routes() {
                         </span>
                         {renderComplianceChip(r.primaryDriverId)}
                       </div>
+                      {r.splitStaff && (
+                        <p>
+                          PM:{" "}
+                          <span className="text-gray-900 dark:text-gray-100">
+                            {getName(r.pmDriverId || r.primaryDriverId)}
+                            {(r.pmPaId || r.primaryPAId) &&
+                              ` · PA ${getName(r.pmPaId || r.primaryPAId)}`}
+                          </span>
+                        </p>
+                      )}
                       {r.primaryPAId && (
                         <p>
                           PA:{" "}
@@ -710,6 +734,11 @@ export default function Routes() {
                             <span>{getName(r.primaryDriverId)}</span>
                             {renderComplianceChip(r.primaryDriverId)}
                           </div>
+                          {r.splitStaff && (
+                            <div className="text-xs text-gray-500 dark:text-gray-400">
+                              PM: {getName(r.pmDriverId || r.primaryDriverId)}
+                            </div>
+                          )}
                         </td>
                         <td className="td text-gray-700 dark:text-gray-300">
                           {getName(r.primaryPAId)}
@@ -954,6 +983,96 @@ export default function Routes() {
                 </FormField>
               </FormGrid>
             )}
+
+            {/* Different regular staff for the PM half */}
+            <div className="space-y-3">
+              <label className="flex items-start gap-2 text-sm cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={!!form.splitStaff}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, splitStaff: e.target.checked }))
+                  }
+                />
+                <span>
+                  Different staff for PM
+                  <span className="block text-xs text-gray-500 dark:text-gray-400">
+                    AM and PM done by different regular staff, each paid for
+                    their half. The primary driver and PA above do the AM.
+                  </span>
+                </span>
+              </label>
+              {form.splitStaff &&
+                (() => {
+                  const half = (v) =>
+                    Number(v) > 0 ? (Number(v) / 2).toFixed(2) : "";
+                  const money = (k, ph) => (
+                    <input
+                      className="input"
+                      type="number"
+                      step="0.01"
+                      value={form[k]}
+                      onChange={f(k)}
+                      placeholder={ph}
+                    />
+                  );
+                  return (
+                    <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-3 space-y-3">
+                      <FormGrid cols={3}>
+                        <FormField label="AM driver pay (£ a run)">
+                          {money("amDriverRate", half(form.driverDailyRate))}
+                        </FormField>
+                        <FormField label="PM driver">
+                          <select
+                            className="input"
+                            value={form.pmDriverId}
+                            onChange={f("pmDriverId")}
+                          >
+                            <option value="">Same as AM</option>
+                            {pickStaff(drivers, form.pmDriverId).map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {staffLabel(s)}
+                              </option>
+                            ))}
+                          </select>
+                        </FormField>
+                        <FormField label="PM driver pay (£ a run)">
+                          {money("pmDriverRate", half(form.driverDailyRate))}
+                        </FormField>
+                      </FormGrid>
+                      <FormGrid cols={3}>
+                        <FormField label="AM PA pay (£ a run)">
+                          {money("amPaRate", half(form.paPayRate))}
+                        </FormField>
+                        <FormField label="PM PA">
+                          <select
+                            className="input"
+                            value={form.pmPaId}
+                            onChange={f("pmPaId")}
+                          >
+                            <option value="">Same as AM</option>
+                            {pickStaff(pas, form.pmPaId).map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {staffLabel(s)}
+                              </option>
+                            ))}
+                          </select>
+                        </FormField>
+                        <FormField label="PM PA pay (£ a run)">
+                          {money("pmPaRate", half(form.paPayRate))}
+                        </FormField>
+                      </FormGrid>
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        Blank pay = half the day pay rate above. Fill month puts
+                        AM and PM staff in automatically. Rate bands don&apos;t
+                        apply to these routes — record a change as the new AM/PM
+                        pay from the month it starts.
+                      </p>
+                    </div>
+                  );
+                })()}
+            </div>
             <FormGrid cols={2}>
               <FormField label="Status">
                 <select
