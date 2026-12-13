@@ -1808,6 +1808,7 @@ select column_name from information_schema.columns
  where table_schema = 'public' and table_name = 'po_history'
  order by ordinal_position;
 
+      ---============================================================
  -- 27. UPDATE 2026-12-13 — Different AM/PM staff on a route, and pay
 -- recorded on the day for covers and external staff
 alter table public.routes add column if not exists split_staff    boolean default false;

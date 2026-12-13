@@ -2665,16 +2665,34 @@ export default function Attendance() {
                           type="checkbox"
                           checked={form.isSplitRun}
                           onChange={(e) =>
-                            setForm((p) => ({
-                              ...p,
-                              isSplitRun: e.target.checked,
-                              amDriverId: p.isExternalDriver ? "" : p.driverId,
-                              amDriverName: p.isExternalDriver
+                            setForm((p) => {
+                              // Splitting starts with the same people in AM
+                              // and PM — then change only the half that differs
+                              const dId = p.isExternalDriver ? "" : p.driverId;
+                              const dName = p.isExternalDriver
                                 ? p.externalDriverName
-                                : p.driverName,
-                              pmDriverId: "",
-                              pmDriverName: "",
-                            }))
+                                : p.driverName;
+                              const pId = p.isExternalPA ? "" : p.paId || "";
+                              const pName = p.isExternalPA
+                                ? p.externalPAName
+                                : p.paName || "";
+                              return {
+                                ...p,
+                                isSplitRun: e.target.checked,
+                                amDriverId: dId,
+                                amDriverName: dName,
+                                pmDriverId: dId,
+                                pmDriverName: dName,
+                                isExternalAmDriver: !!p.isExternalDriver,
+                                isExternalPmDriver: !!p.isExternalDriver,
+                                amPaId: pId,
+                                amPaName: pName,
+                                pmPaId: pId,
+                                pmPaName: pName,
+                                isExternalAmPA: !!p.isExternalPA,
+                                isExternalPmPA: !!p.isExternalPA,
+                              };
+                            })
                           }
                           className="w-4 h-4 rounded"
                         />
