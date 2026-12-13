@@ -2992,7 +2992,8 @@ export default function Attendance() {
                       {payItems(form).map((it) => (
                         <FormField
                           key={it.key}
-                          label={`${it.label}: ${it.name || "—"} (£)`}
+                          label={`${it.label} (£)`}
+                          hint={it.name || "—"}
                         >
                           <input
                             className="input"
