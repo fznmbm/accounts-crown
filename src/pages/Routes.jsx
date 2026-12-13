@@ -48,6 +48,13 @@ const EMPTY = {
   pmPaRate: "",
 };
 
+// AM + PM pay for routes with different PM staff ("" when neither is set)
+const splitTotal = (am, pm) => {
+  const n = (v) => (v === "" || v == null ? null : Number(v) || 0);
+  if (n(am) == null && n(pm) == null) return "";
+  return String(Math.round(((n(am) || 0) + (n(pm) || 0)) * 100) / 100);
+};
+
 export default function Routes() {
   const {
     routes,
@@ -289,9 +296,20 @@ export default function Routes() {
       ...form,
       number: cleanNum(form.number),
       dailyRate: parseFloat(form.dailyRate) || 0,
-      driverDailyRate: parseFloat(form.driverDailyRate) || 0,
+      // Different PM staff: the day pay rates are AM + PM
+      driverDailyRate:
+        parseFloat(
+          (form.splitStaff &&
+            splitTotal(form.amDriverRate, form.pmDriverRate)) ||
+            form.driverDailyRate,
+        ) || 0,
       paDailyRate: form.primaryPAId ? parseFloat(form.paDailyRate) || 0 : 0,
-      paPayRate: form.primaryPAId ? parseFloat(form.paPayRate) || 0 : 0,
+      paPayRate: form.primaryPAId
+        ? parseFloat(
+            (form.splitStaff && splitTotal(form.amPaRate, form.pmPaRate)) ||
+              form.paPayRate,
+          ) || 0
+        : 0,
       suspended: form.suspended === true || form.suspended === "true",
       rateBands: form.rateBands || [],
       documents: form.documents || [],
@@ -944,14 +962,24 @@ export default function Routes() {
               </FormField>
               <FormField
                 label="Driver pay rate (£)"
-                hint="What you pay the driver"
+                hint={
+                  form.splitStaff
+                    ? "AM + PM pay (set below)"
+                    : "What you pay the driver"
+                }
               >
                 <input
                   className="input"
                   type="number"
                   step="0.01"
-                  value={form.driverDailyRate}
+                  value={
+                    form.splitStaff
+                      ? splitTotal(form.amDriverRate, form.pmDriverRate) ||
+                        form.driverDailyRate
+                      : form.driverDailyRate
+                  }
                   onChange={f("driverDailyRate")}
+                  readOnly={!!form.splitStaff}
                   placeholder="90.00"
                 />
               </FormField>
@@ -971,13 +999,26 @@ export default function Routes() {
                     placeholder="45.00"
                   />
                 </FormField>
-                <FormField label="PA pay rate (£)" hint="What you pay the PA">
+                <FormField
+                  label="PA pay rate (£)"
+                  hint={
+                    form.splitStaff
+                      ? "AM + PM PA pay (set below)"
+                      : "What you pay the PA"
+                  }
+                >
                   <input
                     className="input"
                     type="number"
                     step="0.01"
-                    value={form.paPayRate}
+                    value={
+                      form.splitStaff
+                        ? splitTotal(form.amPaRate, form.pmPaRate) ||
+                          form.paPayRate
+                        : form.paPayRate
+                    }
                     onChange={f("paPayRate")}
+                    readOnly={!!form.splitStaff}
                     placeholder="35.00"
                   />
                 </FormField>
@@ -991,9 +1032,41 @@ export default function Routes() {
                   type="checkbox"
                   className="mt-0.5"
                   checked={!!form.splitStaff}
-                  onChange={(e) =>
-                    setForm((p) => ({ ...p, splitStaff: e.target.checked }))
-                  }
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    // Ticking fills AM/PM pay with half the day rate, so the
+                    // day rate and AM + PM always agree
+                    const half = (v) =>
+                      Number(v) > 0
+                        ? String(Math.round(Number(v) * 50) / 100)
+                        : "";
+                    const fill = (cur, day) =>
+                      cur === "" || cur == null ? half(day) : cur;
+                    setForm((p) => ({
+                      ...p,
+                      splitStaff: on,
+                      ...(on
+                        ? {
+                            amDriverRate: fill(
+                              p.amDriverRate,
+                              p.driverDailyRate,
+                            ),
+                            pmDriverRate: fill(
+                              p.pmDriverRate,
+                              p.driverDailyRate,
+                            ),
+                            amPaRate: fill(p.amPaRate, p.paPayRate),
+                            pmPaRate: fill(p.pmPaRate, p.paPayRate),
+                          }
+                        : {
+                            driverDailyRate:
+                              splitTotal(p.amDriverRate, p.pmDriverRate) ||
+                              p.driverDailyRate,
+                            paPayRate:
+                              splitTotal(p.amPaRate, p.pmPaRate) || p.paPayRate,
+                          }),
+                    }));
+                  }}
                 />
                 <span>
                   Different staff for PM
@@ -1005,23 +1078,23 @@ export default function Routes() {
               </label>
               {form.splitStaff &&
                 (() => {
-                  const half = (v) =>
-                    Number(v) > 0 ? (Number(v) / 2).toFixed(2) : "";
-                  const money = (k, ph) => (
+                  const money = (k) => (
                     <input
                       className="input"
                       type="number"
                       step="0.01"
+                      min="0"
                       value={form[k]}
                       onChange={f(k)}
-                      placeholder={ph}
                     />
                   );
+                  const amPA = !!form.primaryPAId;
+                  const pmPA = !!(form.pmPaId || form.primaryPAId);
                   return (
                     <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-3 space-y-3">
                       <FormGrid cols={3}>
                         <FormField label="AM driver pay (£ a run)">
-                          {money("amDriverRate", half(form.driverDailyRate))}
+                          {money("amDriverRate")}
                         </FormField>
                         <FormField label="PM driver">
                           <select
@@ -1038,13 +1111,17 @@ export default function Routes() {
                           </select>
                         </FormField>
                         <FormField label="PM driver pay (£ a run)">
-                          {money("pmDriverRate", half(form.driverDailyRate))}
+                          {money("pmDriverRate")}
                         </FormField>
                       </FormGrid>
                       <FormGrid cols={3}>
-                        <FormField label="AM PA pay (£ a run)">
-                          {money("amPaRate", half(form.paPayRate))}
-                        </FormField>
+                        {amPA ? (
+                          <FormField label="AM PA pay (£ a run)">
+                            {money("amPaRate")}
+                          </FormField>
+                        ) : (
+                          <div className="hidden sm:block" />
+                        )}
                         <FormField label="PM PA">
                           <select
                             className="input"
@@ -1059,15 +1136,17 @@ export default function Routes() {
                             ))}
                           </select>
                         </FormField>
-                        <FormField label="PM PA pay (£ a run)">
-                          {money("pmPaRate", half(form.paPayRate))}
-                        </FormField>
+                        {pmPA && (
+                          <FormField label="PM PA pay (£ a run)">
+                            {money("pmPaRate")}
+                          </FormField>
+                        )}
                       </FormGrid>
                       <p className="text-xs text-gray-500 dark:text-gray-400">
-                        Blank pay = half the day pay rate above. Fill month puts
-                        AM and PM staff in automatically. Rate bands don&apos;t
-                        apply to these routes — record a change as the new AM/PM
-                        pay from the month it starts.
+                        Driver and PA pay rates above are worked out as AM + PM.
+                        Fill month puts AM and PM staff in automatically. Rate
+                        bands don&apos;t apply to these routes — change the
+                        AM/PM pay from the month it starts.
                       </p>
                     </div>
                   );
