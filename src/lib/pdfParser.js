@@ -45,7 +45,7 @@ export async function parseInvoicePDF(file) {
   // Route line: "Route 50540 Philpots taxi 22 116.88 £2,571.36"
   // Non-greedy name capture stops at qty + unit price
   const routeLine = txt.match(
-    /Route\s+([A-Za-z0-9]+)\s+(.*?)\s+(\d+)\s+([\d.]+)\s+£([\d,]+\.\d{2})/,
+    /Route\s+([A-Za-z0-9]+(?:[-/][A-Za-z0-9]+)*)\s+(.*?)\s+(\d+)\s+([\d.]+)\s+£([\d,]+\.\d{2})/,
   );
   const routeNumber = routeLine?.[1] || "";
   const routeName = routeLine?.[2]?.trim() || "";
