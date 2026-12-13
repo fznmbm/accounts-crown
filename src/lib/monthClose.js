@@ -153,12 +153,12 @@ export function getMonthClose({
       "holiday_runs",
     );
 
-  // …and the reverse: a holiday deleted after the day was marked no run
+  // …and the reverse: a day marked as holiday that the calendar doesn't have
   const lost = lostHolidayDays(attendance, holidays, m, y);
   if (lost.length)
     add(
       "attendance",
-      `${lost.length} day${lost.length === 1 ? "" : "s"} marked as holiday but no longer in the Holiday Calendar (${[
+      `${lost.length} day${lost.length === 1 ? "" : "s"} marked as holiday but not in the Holiday Calendar (${[
         ...new Set(
           lost.map((a) =>
             routeName(
@@ -166,7 +166,7 @@ export function getMonthClose({
             ),
           ),
         ),
-      ].join(", ")}) — check whether they ran`,
+      ].join(", ")}) — add them to the calendar or mark as run`,
       { label: "Open attendance", to: "/attendance" },
       "info",
       "holiday_lost",

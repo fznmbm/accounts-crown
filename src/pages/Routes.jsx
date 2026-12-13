@@ -63,7 +63,10 @@ export default function Routes() {
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("all");
+  // Opens on Active; remembers the last choice on this device
+  const [filter, setFilter] = useState(
+    () => localStorage.getItem("routes_filter") || "active",
+  );
   const [showPOModal, setShowPOModal] = useState(false);
   const [poRoute, setPoRoute] = useState(null);
   const [poForm, setPoForm] = useState({
@@ -561,7 +564,10 @@ export default function Routes() {
         <select
           className="input w-36"
           value={filter}
-          onChange={(e) => setFilter(e.target.value)}
+          onChange={(e) => {
+            setFilter(e.target.value);
+            localStorage.setItem("routes_filter", e.target.value);
+          }}
         >
           <option value="all">All routes</option>
           <option value="active">Active only</option>

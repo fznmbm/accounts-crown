@@ -26,6 +26,7 @@ import {
   updateAllocation,
   holidayRuns,
   lostHolidayDays,
+  HOLIDAY_NO_RUN,
 } from "../lib/allocationCalc";
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri"];
@@ -125,6 +126,7 @@ export default function Attendance() {
     setAttendance,
     deleteAttendanceRecords,
     holidays,
+    setHolidays,
     allocations,
     setAllocations,
     invoices = [],
@@ -151,6 +153,8 @@ export default function Attendance() {
   const [bulkStatus, setBulkStatus] = useState("ran");
   const [bulkDates, setBulkDates] = useState([]);
   const [noRunOtherText, setNoRunOtherText] = useState("");
+  // Day form: also put a holiday marked here into the Holiday Calendar
+  const [holToCalendar, setHolToCalendar] = useState(true);
 
   const [clipboard, setClipboard] = useState(null); // { status, driverId, driverName, ... }
   const [contextMenu, setContextMenu] = useState(null); // { x, y, date, route }
@@ -353,9 +357,20 @@ export default function Attendance() {
   const closeCell = () => {
     setEditing(null);
     setForm(null);
+    setHolToCalendar(true);
   };
 
-  const saveCell = () => {
+  // A holiday reason on a day the calendar doesn't have for this route
+  const holidayNotInCalendar = (f) =>
+    !!f &&
+    f.status === "no_run" &&
+    HOLIDAY_NO_RUN.includes(f.noRunReason) &&
+    !holidays.some(
+      (h) =>
+        h.date === f.date && (h.allRoutes || h.routeIds?.includes(f.routeId)),
+    );
+
+  const saveCell = async () => {
     if (!form) return;
     const record = {
       id: form.id,
@@ -415,7 +430,16 @@ export default function Attendance() {
           a.date === record.date && a.routeId === record.routeId ? record : a,
         )
       : [...attendance, record];
+    const addHoliday = holToCalendar && holidayNotInCalendar(form);
     setAttendance(updated);
+    if (addHoliday)
+      await addToCalendar([
+        {
+          date: record.date,
+          routeId: record.routeId,
+          reason: record.noRunReason,
+        },
+      ]);
     closeCell();
   };
 
@@ -1124,8 +1148,52 @@ export default function Attendance() {
     () => lostHolidayDays(attendance, holidays, month, year),
     [attendance, holidays, month, year],
   );
-  const lostKey = lostHoliday.map((a) => a.id).join("|");
-  const [lostHidden, setLostHidden] = useState("");
+  // Puts route holidays into the Holiday Calendar for just those routes. A
+  // date that already has an entry of the same type for other routes gets
+  // these routes added to it.
+  const addToCalendar = async (days) => {
+    const list = [...holidays];
+    days.forEach(({ date, routeId, reason }) => {
+      const i = list.findIndex(
+        (h) => h.date === date && !h.allRoutes && h.type === reason,
+      );
+      if (i >= 0) {
+        if (!list[i].routeIds?.includes(routeId))
+          list[i] = {
+            ...list[i],
+            routeIds: [...(list[i].routeIds || []), routeId],
+          };
+      } else {
+        const [y, m] = date.split("-");
+        list.push({
+          id: uid(),
+          date,
+          label:
+            NO_RUN_REASONS.find((r) => r.value === reason)?.label || "Holiday",
+          type: reason,
+          allRoutes: false,
+          routeIds: [routeId],
+          month: parseInt(m) - 1,
+          year: parseInt(y),
+          createdAt: Date.now(),
+        });
+      }
+    });
+    return setHolidays(list);
+  };
+  const addLostToCalendar = async () => {
+    const saved = await addToCalendar(
+      lostHoliday.map((a) => ({
+        date: a.date,
+        routeId: a.routeId,
+        reason: a.noRunReason,
+      })),
+    );
+    if (saved)
+      toast.success(
+        `${lostHoliday.length} day${lostHoliday.length !== 1 ? "s" : ""} added to the Holiday Calendar for ${lostHoliday.length !== 1 ? "those routes" : "that route"}.`,
+      );
+  };
   const markLostAsRun = async () => {
     const withAlloc = routesWithAlloc(lostHoliday);
     const yes = await showConfirm({
@@ -1568,32 +1636,31 @@ export default function Attendance() {
               </div>
             </div>
           )}
-          {lostHoliday.length > 0 && lostHidden !== lostKey && (
+          {lostHoliday.length > 0 && (
             <div className="m-3 sm:m-4 rounded-xl border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-900/20 p-3 sm:p-4">
               <p className="text-sm font-semibold text-red-900 dark:text-red-200">
                 ⚠ {lostHoliday.length} day
                 {lostHoliday.length !== 1 ? "s are" : " is"} marked as holiday,
-                but the holiday is no longer in the calendar
+                but not in the Holiday Calendar
               </p>
               <p className="text-xs text-gray-700 dark:text-gray-300 mt-1">
                 {dayList(lostHoliday, false)}
               </p>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                Usually the holiday was deleted after the register was filled.
-                These days aren&apos;t counted in allocations or invoices.
+                If it was a holiday for that school, add it to the calendar (for
+                those routes only). If the route did run, mark it as run. If it
+                didn&apos;t run for another reason, change the reason on that
+                day.
               </p>
               <div className="flex flex-wrap gap-2 mt-2">
                 <button
                   className="btn-secondary text-sm"
-                  onClick={markLostAsRun}
+                  onClick={addLostToCalendar}
                 >
-                  Mark as run
+                  Add to Holiday Calendar
                 </button>
-                <button
-                  className="btn-ghost text-sm"
-                  onClick={() => setLostHidden(lostKey)}
-                >
-                  Leave as no run
+                <button className="btn-ghost text-sm" onClick={markLostAsRun}>
+                  Mark as run
                 </button>
               </div>
             </div>
@@ -2281,6 +2348,22 @@ export default function Attendance() {
                     ))}
                   </select>
                 </FormField>
+                {holidayNotInCalendar(form) && (
+                  <label className="flex items-start gap-2 text-sm cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={holToCalendar}
+                      onChange={(e) => setHolToCalendar(e.target.checked)}
+                    />
+                    <span>
+                      Also add to Holiday Calendar for this route
+                      <span className="block text-xs text-gray-500 dark:text-gray-400">
+                        So Fill month, checks and next year know about it
+                      </span>
+                    </span>
+                  </label>
+                )}
                 {form.noRunReason === "other" && (
                   <FormField label="Please specify">
                     <input

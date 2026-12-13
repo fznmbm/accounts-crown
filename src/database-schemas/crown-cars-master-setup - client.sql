@@ -1633,3 +1633,22 @@ alter table public.routes add column if not exists booked_on date;
 select column_name, data_type from information_schema.columns
  where table_schema = 'public' and table_name = 'routes'
    and column_name in ('operator_licence', 'booked_on');
+
+      ---============================================================
+   --added route number column in po_history table
+   -- Bring po_history in line with the master schema (safe to re-run)
+alter table public.po_history add column if not exists route_id     text;
+alter table public.po_history add column if not exists route_number text;
+alter table public.po_history add column if not exists po_number    text;
+alter table public.po_history add column if not exists start_date   text;
+alter table public.po_history add column if not exists end_date     text;
+alter table public.po_history add column if not exists notes        text;
+alter table public.po_history add column if not exists created_at   bigint;
+
+-- Make the API see the new column straight away
+notify pgrst, 'reload schema';
+
+-- Check: should list all 9 columns
+select column_name from information_schema.columns
+ where table_schema = 'public' and table_name = 'po_history'
+ order by ordinal_position;
