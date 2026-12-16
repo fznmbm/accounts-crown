@@ -26,6 +26,7 @@ import {
 //import { generateInvoicePDF } from "../lib/invoiceGenerator";
 import { generateInvoicePDFBlob, buildLines } from "../lib/invoicePDFBlob";
 import { invoicesToRevise, withChecked } from "../lib/invoiceCheck";
+import { preInvoiceCheck } from "../lib/preInvoiceCheck";
 import { generateCreditNotePDFBlob } from "../lib/invoicePDFBlob";
 import JSZip from "jszip";
 import InvoiceGrid from "../components/InvoiceGrid";
@@ -95,6 +96,7 @@ export default function Invoices() {
     routes,
     settings,
     attendance,
+    holidays = [],
     staff = [],
     billingRecipients,
     setBillingRecipients,
@@ -1854,6 +1856,42 @@ export default function Invoices() {
                             Route {cleanNum(r.number)} — {r.name}
                           </p>
                           <p className="muted">PO: {r.poNumber || "—"}</p>
+                          {(() => {
+                            // Pre-invoice check: attendance against schedule
+                            const c = preInvoiceCheck({
+                              route: r,
+                              attendance,
+                              holidays,
+                              month: genMonth,
+                              year: genYear,
+                            });
+                            const days = Number(genDays[r.id]) || 0;
+                            const noBands = !r.rateBands?.length;
+                            const differs =
+                              noBands && days > 0 && days !== c.run;
+                            return (
+                              <div className="text-xs mt-1 space-y-0.5">
+                                <p className="text-gray-500 dark:text-gray-400">
+                                  Schedule {c.expected} · attendance {c.run} run
+                                  {c.noRun ? ` · ${c.noRun} no-run` : ""}
+                                </p>
+                                {differs && (
+                                  <p className="text-red-600 dark:text-red-400">
+                                    ⚠ Invoicing {days} days — attendance has{" "}
+                                    {c.run}
+                                  </p>
+                                )}
+                                {c.issues.map((i) => (
+                                  <p
+                                    key={i.kind}
+                                    className="text-amber-700 dark:text-amber-400"
+                                  >
+                                    ⚠ {i.text}
+                                  </p>
+                                ))}
+                              </div>
+                            );
+                          })()}
                         </div>
                         {(!r.rateBands || r.rateBands.length === 0) && (
                           <div className="space-y-1.5 w-full">
