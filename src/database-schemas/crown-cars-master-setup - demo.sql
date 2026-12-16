@@ -1859,3 +1859,28 @@ notify pgrst, 'reload schema';
 
 -- Check: the portal still works for a staff link (returns 0 or 1 row)
 select * from public.portal_get_submission('not-a-real-token', 8, 2026);
+
+-- 29b. UPDATE 2026-12-16 — Sent-back claims: return the staff member's own
+-- previous entries so the portal can pre-fill them (only while recalled)
+drop function if exists public.portal_get_submission(text, int, int);
+create function public.portal_get_submission(p_token text, p_month int, p_year int)
+returns table(
+  id text, status text, review_notes jsonb,
+  route_entries jsonb, cover_entries jsonb, period_from text, period_to text
+)
+language sql stable security definer set search_path = public as $$
+  select s.id::text, s.status::text,
+         case when s.status = 'recalled' then s.review_notes end,
+         case when s.status = 'recalled' then s.route_entries end,
+         case when s.status = 'recalled' then s.cover_entries end,
+         case when s.status = 'recalled' then s.period_from end,
+         case when s.status = 'recalled' then s.period_to end
+  from staff_invoice_submissions s
+  join staff_portal_tokens t on t.id = s.token_id
+  where t.token = p_token and t.active = true
+    and s.month::text = p_month::text and s.year::text = p_year::text
+  limit 1;
+$$;
+grant execute on function public.portal_get_submission(text, int, int) to anon, authenticated;
+
+notify pgrst, 'reload schema';

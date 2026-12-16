@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useApp } from "../context/AppContext";
 import PageHeader from "../components/PageHeader";
@@ -25,6 +25,7 @@ import {
 // invoiceGenerator (HTML popup) removed — ZIP generation uses invoicePDFBlob exclusively
 //import { generateInvoicePDF } from "../lib/invoiceGenerator";
 import { generateInvoicePDFBlob, buildLines } from "../lib/invoicePDFBlob";
+import { invoicesToRevise, withChecked } from "../lib/invoiceCheck";
 import { generateCreditNotePDFBlob } from "../lib/invoicePDFBlob";
 import JSZip from "jszip";
 import InvoiceGrid from "../components/InvoiceGrid";
@@ -94,11 +95,20 @@ export default function Invoices() {
     routes,
     settings,
     attendance,
+    staff = [],
     billingRecipients,
     setBillingRecipients,
     invoiceHolds,
     setInvoiceHolds,
   } = useApp();
+  // Invoices whose days no longer match attendance (revise, credit or check)
+  const toRevise = useMemo(
+    () => invoicesToRevise({ invoices, routes, attendance, staff }),
+    [invoices, routes, attendance, staff],
+  );
+  const reviseIds = new Set(
+    toRevise.flatMap((x) => x.invoices.map((i) => i.id)),
+  );
   // Routes sends { holdRouteId } after a new PO: open Not invoiced for that route
   const location = useLocation();
   const navigate = useNavigate();
@@ -882,6 +892,14 @@ export default function Invoices() {
         </span>
       )}
       {inv.isRevised && <span className="chip-red text-xs">superseded</span>}
+      {reviseIds.has(inv.id) && (
+        <span
+          className="chip-red text-xs"
+          title="Its days no longer match attendance"
+        >
+          needs revising
+        </span>
+      )}
       {isBeforeBooks(settings, inv.month, inv.year) && (
         <span
           className="chip-gray text-xs"
@@ -1071,6 +1089,98 @@ export default function Invoices() {
               {parseErr && (
                 <div className="alert-danger text-sm text-red-700 dark:text-red-400">
                   {parseErr}
+                </div>
+              )}
+              {toRevise.length > 0 && (
+                <div className="alert-danger text-sm">
+                  <p className="font-medium text-red-800 dark:text-red-300">
+                    ⚠ {toRevise.length} invoice
+                    {toRevise.length !== 1 ? "s" : ""} no longer match
+                    attendance
+                  </p>
+                  <p className="text-xs text-red-700 dark:text-red-400 mt-0.5">
+                    Attendance changed after invoicing. Revise it (not paid
+                    yet), credit the difference (paid), fix attendance — or mark
+                    it as checked if WSCC agreed.
+                  </p>
+                  <div className="mt-2 space-y-2">
+                    {toRevise.map((x) => {
+                      const inv = x.invoice;
+                      return (
+                        <div
+                          key={inv.id}
+                          className="flex flex-wrap items-center gap-2 bg-white dark:bg-gray-800 border border-red-200 dark:border-red-800 rounded-lg px-3 py-2"
+                        >
+                          <span className="text-xs text-gray-800 dark:text-gray-200 flex-1 min-w-[12rem]">
+                            <span className="font-semibold">
+                              #{inv.invoiceNumber}
+                            </span>{" "}
+                            · Route {cleanNum(x.route.number)} ·{" "}
+                            {MONTHS_SHORT[inv.month]} {inv.year}: invoiced{" "}
+                            {x.invoiced} day{x.invoiced !== 1 ? "s" : ""},
+                            attendance now {x.recorded}
+                          </span>
+                          <button
+                            className="btn-secondary text-xs py-1"
+                            onClick={() =>
+                              hasMoney(inv)
+                                ? openCreditNote(inv)
+                                : openRevise(inv)
+                            }
+                          >
+                            {hasMoney(inv) ? "Credit note" : "Revise"}
+                          </button>
+                          <button
+                            className="btn-ghost text-xs py-1"
+                            onClick={() => {
+                              localStorage.setItem("att_month", inv.month);
+                              localStorage.setItem("att_year", inv.year);
+                              navigate("/attendance");
+                            }}
+                          >
+                            Open attendance
+                          </button>
+                          <button
+                            className="btn-ghost text-xs py-1"
+                            onClick={async () => {
+                              const reason = await showConfirm({
+                                title: `Mark #${inv.invoiceNumber} as checked?`,
+                                message: `Invoiced ${x.invoiced} days, attendance has ${x.recorded}. The flag clears — and comes back if attendance changes again.`,
+                                input: {
+                                  label: "Reason",
+                                  placeholder:
+                                    "e.g. WSCC agreed to pay the inset day",
+                                  required: true,
+                                },
+                                confirmLabel: "Mark as checked",
+                              });
+                              if (!reason) return;
+                              const saved = await setInvoices(
+                                invoices.map((i) =>
+                                  i.id === inv.id
+                                    ? {
+                                        ...i,
+                                        notes: withChecked(
+                                          i.notes,
+                                          x.recorded,
+                                          reason,
+                                        ),
+                                      }
+                                    : i,
+                                ),
+                              );
+                              if (saved)
+                                toast.success(
+                                  `#${inv.invoiceNumber} marked as checked.`,
+                                );
+                            }}
+                          >
+                            Mark as checked
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
               {(() => {

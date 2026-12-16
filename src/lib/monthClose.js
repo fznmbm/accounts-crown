@@ -19,6 +19,7 @@ import { MONTHS, MONTHS_SHORT, cleanNum, fmt } from "./utils";
 import { getInvoiceGaps, HOLD_REASONS } from "./invoiceGaps";
 import { getExpectedSubmissions, getPayables } from "./monthStatus";
 import { getMonthMoney } from "./money";
+import { invoicesToRevise } from "./invoiceCheck";
 import { notesFor, pk } from "./notes";
 import {
   calcAllocation,
@@ -290,6 +291,23 @@ export function getMonthClose({
       "hold",
     );
   });
+  // Invoices whose days no longer match attendance — revise, credit or check
+  invoicesToRevise({
+    invoices,
+    routes,
+    attendance,
+    staff,
+    month: m,
+    year: y,
+  }).forEach((x) =>
+    add(
+      "invoices",
+      `Invoice #${x.invoice.invoiceNumber} (${routeName(x.route)}) has ${x.invoiced} day${x.invoiced === 1 ? "" : "s"}, attendance now ${x.recorded} — revise it or mark it as checked`,
+      { label: "Open invoices", to: "/invoices" },
+      "todo",
+      "invoices",
+    ),
+  );
   const needInvoice = invoiced.length + missed.length + held.length;
   const s3 = step(
     "invoices",

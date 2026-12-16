@@ -174,6 +174,34 @@ export default function StaffPortal() {
       const data = rows?.[0] || null;
       setExistingSubmission(data);
       setAlreadySubmitted(!!data && data.status !== "recalled");
+      // Sent back: start from their own previous claim (not our records), so
+      // they only change the disputed days
+      if (data?.status === "recalled" && data.route_entries?.length) {
+        setRouteEntries(
+          data.route_entries.map((r) => ({
+            id: uid(),
+            routeName: r.routeName || "",
+            dayEntries: Object.fromEntries(
+              (r.days || []).map((d) => [d.date, String(d.amount)]),
+            ),
+            weekendEntries: (r.weekendDays || []).map((d) => ({
+              id: uid(),
+              date: d.date,
+              amount: String(d.amount),
+            })),
+          })),
+        );
+        setCoverEntries(
+          (data.cover_entries || []).map((c) => ({
+            id: uid(),
+            date: c.date,
+            description: c.description || "",
+            amount: String(c.amount),
+          })),
+        );
+        if (data.period_from) setPeriodFrom(data.period_from);
+        if (data.period_to) setPeriodTo(data.period_to);
+      }
     }
     checkSubmission();
   }, [tokenData, month, year]);

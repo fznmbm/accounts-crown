@@ -17,6 +17,9 @@ import NotInvoicedSection, {
   urgent as notInvoicedUrgent,
 } from "./NotInvoicedSection";
 import UnpaidSection, { urgent as unpaidUrgent } from "./UnpaidSection";
+import InvoiceCheckSection, {
+  urgent as invoiceCheckUrgent,
+} from "./InvoiceCheckSection";
 import NoAllocationSection, {
   urgent as noAllocationUrgent,
 } from "./NoAllocationSection";
@@ -65,6 +68,13 @@ export const SECTIONS = [
     kind: "alert",
     Component: UnpaidSection,
     urgent: unpaidUrgent,
+  },
+  {
+    id: "invoiceCheck",
+    label: "Invoices to revise",
+    kind: "alert",
+    Component: InvoiceCheckSection,
+    urgent: invoiceCheckUrgent,
   },
   {
     id: "noAllocation",
