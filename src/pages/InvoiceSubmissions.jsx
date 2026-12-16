@@ -12,7 +12,7 @@ import {
   currentMonth,
   currentYear,
 } from "../lib/utils";
-import { getExpectedSubmissions } from "../lib/monthStatus";
+import { getExpectedSubmissions, claimDueDate } from "../lib/monthStatus";
 import { checkClaim, dayLabel } from "../lib/claimCheck";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -1523,9 +1523,17 @@ export default function InvoiceSubmissions() {
                                   ))}
                                 </div>
                                 <p className="muted mt-1">
+                                  {p.overdue && (
+                                    <span className="chip-red text-xs mr-1.5">
+                                      Overdue
+                                    </span>
+                                  )}
                                   {p.status === "missing"
                                     ? "Nothing received"
                                     : `Their invoice was ${p.status}`}
+                                  {g.kind === "chase" && !p.overdue
+                                    ? ` · due by ${claimDueDate(monthF, yearF).toLocaleDateString("en-GB")}`
+                                    : ""}
                                   {reminded
                                     ? ` · Last reminded ${new Date(reminded).toLocaleDateString("en-GB")}`
                                     : ""}

@@ -175,6 +175,13 @@ const personKey = (staffId, name) =>
  */
 export const ALL_STAFF_TYPES = ["driver", "pa", "driver_pa"];
 
+// Staff claims are due by the end of the month they're for; after that a
+// missing one is overdue
+export const claimDueDate = (month, year) =>
+  new Date(Number(year), Number(month) + 1, 0, 23, 59, 59);
+export const claimsOverdue = (month, year, now = new Date()) =>
+  now > claimDueDate(month, year);
+
 export function getExpectedSubmissions({
   month,
   year,
@@ -182,7 +189,9 @@ export function getExpectedSubmissions({
   staff = [],
   submissions = [],
   mustSubmitTypes = null,
+  now = new Date(),
 }) {
+  const pastDue = claimsOverdue(month, year, now);
   const chasedTypes = Array.isArray(mustSubmitTypes)
     ? mustSubmitTypes
     : ALL_STAFF_TYPES;
@@ -221,6 +230,8 @@ export function getExpectedSubmissions({
       received,
       mustSubmit,
       needsChasing: mustSubmit && !received,
+      // Past the end of the month and still not in
+      overdue: pastDue && mustSubmit && !received,
       canRecordByOffice: !mustSubmit && !received,
     };
   });
@@ -240,6 +251,7 @@ export function getExpectedSubmissions({
     regularExpected: regular.length,
     regularReceived: regular.filter((p) => p.received).length,
     missing: regular.filter((p) => !p.received).length, // to chase
+    overdue: pastDue ? regular.filter((p) => !p.received).length : 0,
     toRecord: others.filter((p) => !p.received).length, // office can record
     missingAmount: round2(
       regular

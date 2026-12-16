@@ -366,7 +366,7 @@ export function getMonthClose({
     add(
       "submissions",
       p.needsChasing
-        ? `${p.name} hasn't submitted their invoice (${fmt(p.expectedAmount)})`
+        ? `${p.name} hasn't submitted their invoice (${fmt(p.expectedAmount)})${p.overdue ? " — overdue" : ""}`
         : `${p.name} — record their ${fmt(p.expectedAmount)} (no invoice needed)`,
       {
         label: p.needsChasing ? "Send reminder" : "Record",

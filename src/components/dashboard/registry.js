@@ -23,6 +23,9 @@ import InvoiceCheckSection, {
 import NoAllocationSection, {
   urgent as noAllocationUrgent,
 } from "./NoAllocationSection";
+import ClaimsOverdueSection, {
+  urgent as claimsOverdueUrgent,
+} from "./ClaimsOverdueSection";
 import SubmissionsSection, {
   urgent as submissionsUrgent,
 } from "./SubmissionsSection";
@@ -89,6 +92,13 @@ export const SECTIONS = [
     kind: "alert",
     Component: SubmissionsSection,
     urgent: submissionsUrgent,
+  },
+  {
+    id: "claimsOverdue",
+    label: "Staff claims overdue",
+    kind: "alert",
+    Component: ClaimsOverdueSection,
+    urgent: claimsOverdueUrgent,
   },
   {
     id: "compliance",
