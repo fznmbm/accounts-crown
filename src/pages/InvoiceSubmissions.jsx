@@ -13,6 +13,8 @@ import {
   currentYear,
 } from "../lib/utils";
 import { getExpectedSubmissions } from "../lib/monthStatus";
+import { checkClaim, dayLabel } from "../lib/claimCheck";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import DocumentUploader from "../components/DocumentUploader";
 import { useConfirm } from "../context/ConfirmContext";
@@ -67,6 +69,8 @@ export default function InvoiceSubmissions() {
     staff,
     settings,
     allocations,
+    attendance = [],
+    routes = [],
     portalTokens,
     setPortalTokens,
     auditLog,
@@ -94,6 +98,9 @@ export default function InvoiceSubmissions() {
   const [approveRef, setApproveRef] = useState("");
   const [approveDate, setApproveDate] = useState("");
   const [approveNoPay, setApproveNoPay] = useState(false);
+  // Claim check: the office's reason for each disputed day (by date)
+  const [reviewReasons, setReviewReasons] = useState({});
+  const navigate = useNavigate();
 
   const filtered = useMemo(
     () =>
@@ -106,6 +113,66 @@ export default function InvoiceSubmissions() {
         .sort((a, b) => b.submittedAt - a.submittedAt),
     [submissions, monthF, yearF, statusF],
   );
+
+  // ── Claim check: each claim against attendance, day by day ──
+  const checks = useMemo(() => {
+    const out = {};
+    filtered
+      .filter(
+        (s) =>
+          s.staffId && ["submitted", "approved", "recalled"].includes(s.status),
+      )
+      .forEach((s) => {
+        out[s.id] = checkClaim({ submission: s, attendance, routes, staff });
+      });
+    return out;
+  }, [filtered, attendance, routes, staff]);
+
+  // Opens the attendance day so it can be put right
+  const openDay = (row) =>
+    navigate("/attendance", {
+      state: { openDay: { date: row.date, routeId: row.routes[0]?.routeId } },
+    });
+
+  // Send back with the disputed days and the office's reasons. The staff
+  // member sees them in the portal, corrects the claim and resubmits.
+  const sendBack = async (sub) => {
+    const check = checks[sub.id];
+    if (!check || check.matches) return;
+    const notes = check.rows.map((r) => ({
+      date: r.date,
+      claimed: r.claimed,
+      recorded: r.recorded,
+      reason: (reviewReasons[r.date] ?? r.reason).trim(),
+    }));
+    const hasPayment =
+      sub.paymentId && payments.find((p) => p.id === sub.paymentId);
+    const yes = await showConfirm({
+      title: `Send ${sub.staffName}'s claim back?`,
+      message: `${notes.length} disputed day${notes.length !== 1 ? "s" : ""} with your reasons will show in their portal, so they can correct and resubmit.${hasPayment ? ` Its payment of ${fmt(sub.invoiceAmount)} will be deleted.` : ""}`,
+      type: "warning",
+      confirmLabel: "Send back",
+    });
+    if (!yes) return;
+    const saved = await setSubmissions(
+      submissions.map((s) =>
+        s.id === sub.id
+          ? { ...s, status: "recalled", paymentId: null, reviewNotes: notes }
+          : s,
+      ),
+    );
+    if (!saved) return;
+    if (hasPayment) setPayments(payments.filter((p) => p.id !== sub.paymentId));
+    setReviewReasons({});
+    if (viewing?.id === sub.id)
+      setViewing({
+        ...sub,
+        status: "recalled",
+        paymentId: null,
+        reviewNotes: notes,
+      });
+    toast.success(`Sent back to ${sub.staffName} with the disputed days.`);
+  };
 
   const counts = useMemo(
     () => ({
@@ -142,6 +209,9 @@ export default function InvoiceSubmissions() {
     );
     setApproveDate(new Date().toISOString().split("T")[0]);
     setApproveNoPay(false);
+    // When the claim and attendance differ, pay what was recorded by default
+    const check = checks[sub.id];
+    if (check && !check.matches) setApproveAmount(check.recorded.toFixed(2));
     setShowApproveModal(sub);
   };
 
@@ -744,6 +814,20 @@ export default function InvoiceSubmissions() {
                             </div>
                           </div>
                           <div className="flex items-center gap-3 flex-shrink-0">
+                            {checks[sub.id] &&
+                              (checks[sub.id].matches ? (
+                                <span className="chip-green text-xs">
+                                  ✓ Matches
+                                </span>
+                              ) : (
+                                <span className="chip-amber text-xs">
+                                  ⚠ {checks[sub.id].rows.length} difference
+                                  {checks[sub.id].rows.length !== 1 ? "s" : ""}
+                                  {checks[sub.id].diff
+                                    ? ` · ${fmt(Math.abs(checks[sub.id].diff))} ${checks[sub.id].diff > 0 ? "over" : "under"}`
+                                    : ""}
+                                </span>
+                              ))}
                             <span className="text-sm font-bold text-gray-900 dark:text-gray-100">
                               {fmt(sub.invoiceAmount)}
                             </span>
@@ -981,6 +1065,83 @@ export default function InvoiceSubmissions() {
                       </button>
                     </div>
                   )}
+
+                  {/* Check against attendance */}
+                  {checks[viewing.id] &&
+                    (checks[viewing.id].matches ? (
+                      <div className="rounded-lg border border-green-200 dark:border-green-800 bg-green-50 dark:bg-green-900/10 p-3 text-xs text-green-800 dark:text-green-300">
+                        ✓ Matches attendance — every day and amount agrees (
+                        {fmt(checks[viewing.id].recorded)})
+                      </div>
+                    ) : (
+                      <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/10 p-3 space-y-3">
+                        <div>
+                          <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">
+                            ⚠ Differs from attendance
+                          </p>
+                          <p className="text-xs text-amber-800 dark:text-amber-300 mt-0.5">
+                            Claimed {fmt(checks[viewing.id].claimed)} · Recorded{" "}
+                            {fmt(checks[viewing.id].recorded)}
+                          </p>
+                        </div>
+                        {checks[viewing.id].rows.map((r) => (
+                          <div
+                            key={r.date}
+                            className="rounded-md bg-white dark:bg-gray-800 border border-amber-100 dark:border-amber-900 p-2 space-y-1.5"
+                          >
+                            <div className="flex items-start justify-between gap-2 text-xs">
+                              <span className="font-medium text-gray-900 dark:text-gray-100">
+                                {dayLabel(r.date)}
+                                {r.outside && (
+                                  <span className="text-red-600 dark:text-red-400">
+                                    {" "}
+                                    · outside the month
+                                  </span>
+                                )}
+                              </span>
+                              <span className="text-right text-gray-600 dark:text-gray-300 flex-shrink-0">
+                                Claimed {r.claimed ? fmt(r.claimed) : "—"} ·
+                                Recorded {r.recorded ? fmt(r.recorded) : "—"}
+                              </span>
+                            </div>
+                            <p className="text-xs text-gray-500 dark:text-gray-400">
+                              {r.reason}
+                            </p>
+                            {viewing.status === "submitted" && (
+                              <div className="flex gap-2 items-center">
+                                <input
+                                  className="input text-xs py-1 flex-1 min-w-0"
+                                  value={reviewReasons[r.date] ?? r.reason}
+                                  onChange={(e) =>
+                                    setReviewReasons((p) => ({
+                                      ...p,
+                                      [r.date]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Reason for the staff member"
+                                />
+                                {r.routes[0] && (
+                                  <button
+                                    className="btn-ghost text-xs py-1 flex-shrink-0"
+                                    onClick={() => openDay(r)}
+                                  >
+                                    Open day
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                        {viewing.status === "submitted" && (
+                          <button
+                            className="btn-secondary text-xs w-full"
+                            onClick={() => sendBack(viewing)}
+                          >
+                            ↩ Send back with these reasons
+                          </button>
+                        )}
+                      </div>
+                    ))}
 
                   {/* Period */}
                   <div>
@@ -1580,6 +1741,45 @@ export default function InvoiceSubmissions() {
                 </span>
               </p>
             </div>
+
+            {/* Claim and attendance differ: choose what to pay */}
+            {checks[showApproveModal.id] &&
+              !checks[showApproveModal.id].matches && (
+                <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/10 p-3 space-y-2 text-sm">
+                  <p className="text-xs text-amber-800 dark:text-amber-300">
+                    ⚠ {checks[showApproveModal.id].rows.length} day
+                    {checks[showApproveModal.id].rows.length !== 1
+                      ? "s"
+                      : ""}{" "}
+                    still differ from attendance. Pay:
+                  </p>
+                  {[
+                    ["Recorded", checks[showApproveModal.id].recorded],
+                    ["Claimed", Number(showApproveModal.invoiceAmount) || 0],
+                  ].map(([label, amt]) => (
+                    <label
+                      key={label}
+                      className="flex items-center gap-2 cursor-pointer"
+                    >
+                      <input
+                        type="radio"
+                        name="payWhich"
+                        checked={Number(approveAmount) === amt}
+                        onChange={() => setApproveAmount(amt.toFixed(2))}
+                      />
+                      <span>
+                        {label} {fmt(amt)}
+                        {label === "Recorded" && (
+                          <span className="text-xs text-gray-500">
+                            {" "}
+                            (from attendance)
+                          </span>
+                        )}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
 
             <label className="flex items-start gap-2 text-sm cursor-pointer">
               <input

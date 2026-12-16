@@ -935,9 +935,10 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 create or replace function public.portal_get_submission(p_token text, p_month int, p_year int)
-returns table(id text, status text)
+returns table(id text, status text, review_notes jsonb)
 language sql stable security definer set search_path = public as $$
-  select s.id::text, s.status::text
+  select s.id::text, s.status::text,
+         case when s.status = 'recalled' then s.review_notes end
   from staff_invoice_submissions s
   join staff_portal_tokens t on t.id = s.token_id
   where t.token = p_token and t.active = true
@@ -1832,3 +1833,29 @@ select table_name, column_name from information_schema.columns
      -- 28. UPDATE 2026-12-16 — Invoice lines (driver, PA, price change…)
 alter table public.invoices add column if not exists lines jsonb;
 notify pgrst, 'reload schema';
+
+   ---============================================================
+-- 29. UPDATE 2026-12-16 — Claim check: disputed days sent back to staff
+alter table public.staff_invoice_submissions
+  add column if not exists review_notes jsonb;
+
+-- The portal also returns the disputed days, but only while the claim is
+-- sent back (recalled). Its result columns change, so drop and recreate.
+drop function if exists public.portal_get_submission(text, int, int);
+create function public.portal_get_submission(p_token text, p_month int, p_year int)
+returns table(id text, status text, review_notes jsonb)
+language sql stable security definer set search_path = public as $$
+  select s.id::text, s.status::text,
+         case when s.status = 'recalled' then s.review_notes end
+  from staff_invoice_submissions s
+  join staff_portal_tokens t on t.id = s.token_id
+  where t.token = p_token and t.active = true
+    and s.month::text = p_month::text and s.year::text = p_year::text
+  limit 1;
+$$;
+grant execute on function public.portal_get_submission(text, int, int) to anon, authenticated;
+
+notify pgrst, 'reload schema';
+
+-- Check: the portal still works for a staff link (returns 0 or 1 row)
+select * from public.portal_get_submission('not-a-real-token', 8, 2026);

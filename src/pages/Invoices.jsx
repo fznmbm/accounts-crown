@@ -2342,6 +2342,63 @@ export default function Invoices() {
                 />
               </FormField>
             </FormGrid>
+            {/* The invoice's lines, or read them from its PDF */}
+            {form.lines?.length > 1 ? (
+              <div className="rounded-lg border border-gray-200 dark:border-gray-700 p-3 text-xs space-y-1">
+                <p className="font-medium text-gray-600 dark:text-gray-300">
+                  Invoice lines
+                </p>
+                {form.lines.map((l, j) => (
+                  <div
+                    key={j}
+                    className="flex justify-between gap-3 text-gray-600 dark:text-gray-400"
+                  >
+                    <span className="min-w-0 truncate">{l.description}</span>
+                    <span className="flex-shrink-0">
+                      {l.qty} × {fmt(l.unitPrice)} = {fmt(l.amount)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              isMultiLine(form) && (
+                <label className="flex items-center gap-2 text-xs text-blue-600 dark:text-blue-400 cursor-pointer">
+                  <input
+                    type="file"
+                    accept="application/pdf"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      try {
+                        const r = await parseInvoicePDF(file);
+                        if (
+                          r.invoiceNumber &&
+                          invoiceKey(r.invoiceNumber) !==
+                            invoiceKey(form.invoiceNumber)
+                        )
+                          return toast.error(
+                            `That PDF is invoice #${r.invoiceNumber}, not #${form.invoiceNumber}.`,
+                          );
+                        if (!(r.lines?.length > 1))
+                          return toast.error(
+                            "Couldn't find more than one line in that PDF — enter the days by hand.",
+                          );
+                        setForm((p) => ({
+                          ...p,
+                          lines: r.lines,
+                          daysWorked: String(r.daysWorked),
+                        }));
+                      } catch {
+                        toast.error("Couldn't read that PDF.");
+                      }
+                    }}
+                  />
+                  📄 Read the lines from this invoice&apos;s PDF (sets the days)
+                </label>
+              )
+            )}
             <FormGrid cols={2}>
               <FormField label="VAT (£)">
                 <input

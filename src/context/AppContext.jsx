@@ -637,6 +637,8 @@ const submissionFromDb = (s) => ({
   approvedAt: s.approved_at,
   paymentId: s.payment_id,
   officeDetails: s.office_details || null,
+  // Disputed days sent back to the staff member, with the office's reasons
+  reviewNotes: s.review_notes || null,
   createdAt: s.created_at,
 });
 const submissionToDb = (s, uid) => ({
@@ -662,6 +664,7 @@ const submissionToDb = (s, uid) => ({
   approved_at: s.approvedAt,
   payment_id: s.paymentId,
   office_details: s.officeDetails || null,
+  review_notes: s.reviewNotes || null,
   created_at: s.createdAt,
 });
 

@@ -1,4 +1,5 @@
-import { useState, useMemo, useRef } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useApp } from "../context/AppContext";
 import PageHeader from "../components/PageHeader";
 import Modal, { FormField, FormGrid, ModalFooter } from "../components/Modal";
@@ -498,6 +499,24 @@ export default function Attendance() {
     });
     setEditing({ date: dateKey(date), routeId: route.id, route });
   };
+
+  // Opened from a claim check ("Open day"): go to that month and open the day
+  const location = useLocation();
+  const nav = useNavigate();
+  useEffect(() => {
+    const want = location.state?.openDay;
+    if (!want?.date) return;
+    const route = routes.find((r) => r.id === want.routeId);
+    const [y, m] = want.date.split("-").map(Number);
+    setMonth(m - 1);
+    setYear(y);
+    localStorage.setItem("att_month", m - 1);
+    localStorage.setItem("att_year", y);
+    if (route) openCell(want.date, route);
+    // clear it so a refresh doesn't reopen the day
+    nav(location.pathname, { replace: true, state: null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state]);
 
   const closeCell = () => {
     setEditing(null);
