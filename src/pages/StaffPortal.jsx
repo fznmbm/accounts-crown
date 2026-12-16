@@ -674,6 +674,40 @@ export default function StaffPortal() {
             <div className="mt-3 p-3 bg-purple-900/30 border border-purple-700 rounded-lg text-sm text-purple-400">
               ↩ Your {MONTHS[month]} {year} submission has been recalled by your
               manager. Please review and resubmit below.
+              {existingSubmission.review_notes?.length > 0 && (
+                <div className="mt-3 space-y-2">
+                  <p className="text-xs font-semibold text-purple-300">
+                    Days to check:
+                  </p>
+                  {existingSubmission.review_notes.map((n) => (
+                    <div
+                      key={n.date}
+                      className="rounded-md bg-gray-900/60 border border-purple-800 p-2 text-xs"
+                    >
+                      <div className="flex justify-between gap-2 text-white">
+                        <span className="font-medium">
+                          {new Date(n.date).toLocaleDateString("en-GB", {
+                            weekday: "short",
+                            day: "numeric",
+                            month: "short",
+                          })}
+                        </span>
+                        <span className="text-gray-300">
+                          You claimed{" "}
+                          {n.claimed ? `£${Number(n.claimed).toFixed(2)}` : "—"}{" "}
+                          · Our record{" "}
+                          {n.recorded
+                            ? `£${Number(n.recorded).toFixed(2)}`
+                            : "—"}
+                        </span>
+                      </div>
+                      {n.reason && (
+                        <p className="text-purple-300 mt-1">{n.reason}</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
