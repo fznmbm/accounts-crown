@@ -123,6 +123,7 @@ export default function MonthClose() {
     notes,
     monthCloses,
     mustSubmitTypes: settings?.mustSubmitTypes,
+    settings,
   };
 
   const mc = useMemo(

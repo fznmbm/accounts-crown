@@ -15,11 +15,13 @@
 //  7 Staff paid        nobody still owed for the month
 // Important notes for the month must be ticked as read before closing.
 
-import { MONTHS, MONTHS_SHORT, cleanNum, fmt } from "./utils";
+import { MONTHS, MONTHS_SHORT, cleanNum, fmt, isBeforeBooks } from "./utils";
 import { getInvoiceGaps, HOLD_REASONS } from "./invoiceGaps";
 import { getExpectedSubmissions, getPayables } from "./monthStatus";
 import { getMonthMoney } from "./money";
 import { invoicesToRevise } from "./invoiceCheck";
+import { preInvoiceCheck } from "./preInvoiceCheck";
+import { checkClaim } from "./claimCheck";
 import { notesFor, pk } from "./notes";
 import {
   calcAllocation,
@@ -305,9 +307,37 @@ export function getMonthClose({
       `Invoice #${x.invoice.invoiceNumber} (${routeName(x.route)}) has ${x.invoiced} day${x.invoiced === 1 ? "" : "s"}, attendance now ${x.recorded} — revise it or mark it as checked`,
       { label: "Open invoices", to: "/invoices" },
       "todo",
-      "invoices",
+      "revise",
     ),
   );
+  // Pre-invoice check: attendance against each route's schedule — listed
+  // (it can be genuine), not blocking
+  let preIssues = 0;
+  routes
+    .filter((r) =>
+      attendance.some(
+        (a) => a.routeId === r.id && a.month === m && a.year === y,
+      ),
+    )
+    .forEach((r) =>
+      preInvoiceCheck({
+        route: r,
+        attendance,
+        holidays,
+        month: m,
+        year: y,
+      }).issues.forEach((i) => {
+        preIssues++;
+        add(
+          "invoices",
+          `${routeName(r)}: ${i.text}`,
+          { label: "Open attendance", to: "/attendance" },
+          "info",
+          "pre_invoice",
+        );
+      }),
+    );
+  const toReviseCount = exceptions.filter((e) => e.kind === "revise").length;
   const needInvoice = invoiced.length + missed.length + held.length;
   const s3 = step(
     "invoices",
@@ -316,11 +346,14 @@ export function getMonthClose({
     invoiced.length + held.length,
     needInvoice,
     {
-      warn: held.length > 0,
+      warn: held.length > 0 || toReviseCount > 0 || preIssues > 0,
       detail: [
         `${invoiced.length} sent`,
         held.length && `${held.length} on hold`,
         missed.length && `${missed.length} missing`,
+        toReviseCount && `${toReviseCount} to revise`,
+        preIssues &&
+          `${preIssues} attendance check${preIssues === 1 ? "" : "s"}`,
       ]
         .filter(Boolean)
         .join(" · "),
@@ -376,7 +409,7 @@ export function getMonthClose({
   );
   const s4 = step(
     "submissions",
-    "Staff submissions",
+    "Staff claims",
     "/invoice-submissions",
     subs.summary.expected - toDo.length,
     subs.summary.expected,
@@ -401,30 +434,59 @@ export function getMonthClose({
   const withAmount = subs.people.filter(
     (p) => p.received && p.submission && p.submission.invoiceAmount != null,
   );
-  const mismatched = withAmount.filter(
-    (p) => Math.abs(Number(p.submission.invoiceAmount) - p.expectedAmount) > 1,
+  // Portal claims are checked day by day against attendance (claim check);
+  // office-recorded ones by total against allocations
+  const isPortal = (p) =>
+    p.submission.staffId &&
+    ["submitted", "approved", "recalled"].includes(p.submission.status);
+  const checkOf = new Map(
+    withAmount
+      .filter(isPortal)
+      .map((p) => [
+        p,
+        checkClaim({ submission: p.submission, attendance, routes, staff }),
+      ]),
   );
-  mismatched.forEach((p) =>
+  const differs = (p) =>
+    checkOf.has(p)
+      ? !checkOf.get(p).matches
+      : Math.abs(Number(p.submission.invoiceAmount) - p.expectedAmount) > 1;
+  const mismatched = withAmount.filter(differs);
+  mismatched.forEach((p) => {
+    const c = checkOf.get(p);
     add(
       "reconcile",
-      `${p.name} submitted ${fmt(p.submission.invoiceAmount)}, allocations say ${fmt(p.expectedAmount)}`,
+      c
+        ? `${p.name}: ${c.rows.length} day${c.rows.length === 1 ? " differs" : "s differ"} from attendance (claimed ${fmt(c.claimed)}, recorded ${fmt(c.recorded)})`
+        : `${p.name} submitted ${fmt(p.submission.invoiceAmount)}, allocations say ${fmt(p.expectedAmount)}`,
       { label: "Check", to: "/invoice-submissions" },
-    ),
-  );
+    );
+  });
   const s5 = step(
     "reconcile",
-    "Reconcile",
+    "Claim check",
     "/invoice-submissions",
     withAmount.length - mismatched.length,
     withAmount.length,
     {
       detail: mismatched.length
-        ? `${mismatched.length} submission${mismatched.length === 1 ? " differs" : "s differ"} from allocations`
+        ? `${mismatched.length} claim${mismatched.length === 1 ? " differs" : "s differ"} from attendance`
         : `${withAmount.length} submission${withAmount.length === 1 ? "" : "s"} match`,
     },
   );
 
   s5.items = withAmount.map((p) => {
+    const c = checkOf.get(p);
+    if (c)
+      return c.matches
+        ? {
+            state: "ok",
+            text: `${p.name} — ${fmt(c.claimed)} matches attendance`,
+          }
+        : {
+            state: "bad",
+            text: `${p.name} — ${c.rows.length} day${c.rows.length === 1 ? " differs" : "s differ"} (claimed ${fmt(c.claimed)}, recorded ${fmt(c.recorded)})`,
+          };
     const diff = Number(p.submission.invoiceAmount) - p.expectedAmount;
     return Math.abs(diff) > 1
       ? {
@@ -535,7 +597,9 @@ export function getMonthClose({
   [s1, s2, s3, s4, s5].forEach((s) => {
     s.progress = s.total > 0 ? s.done / s.total : 0;
   });
-  const steps = [s1, s2, s3, s4, s5, s6, s7];
+  // In the order the month is worked: attendance, WSCC invoices (before the
+  // month ends), allocations, staff claims, claim check, money in and out
+  const steps = [s1, s3, s2, s4, s5, s6, s7];
 
   // ── Notes (P1-20) ──────────────────────────────────────────────────────
   const monthNotes = notesFor(notes, { month: m, year: y });
@@ -589,6 +653,8 @@ export function getOpenMonths(data, { now = new Date(), back = 12 } = {}) {
     const month = k % 12;
     const year = Math.floor(k / 12);
     if (isMonthClosed(monthCloses, month, year)) continue;
+    // Before Books start: brought forward, not a month to close
+    if (isBeforeBooks(data.settings, month, year)) continue;
     const s = getMonthClose({ ...data, month, year, now });
     out.push({
       month,
@@ -611,6 +677,8 @@ function summarise(s) {
   const held = count("hold");
   if (missedInv) bits.push(`${plural(missedInv, "invoice")} not sent`);
   if (held) bits.push(`${plural(held, "invoice")} on hold`);
+  const revise = count("revise");
+  if (revise) bits.push(`${plural(revise, "invoice")} to revise`);
   const sub = count("submissions");
   if (sub) bits.push(`${plural(sub, "submission")} missing`);
   if (s.money.stillToCome > 0.01)
@@ -622,7 +690,9 @@ function summarise(s) {
     s.exceptions.filter(
       (e) =>
         e.severity === "todo" &&
-        ["invoices", "hold", "submissions", "staff", "paid"].includes(e.kind),
+        ["invoices", "hold", "revise", "submissions", "staff", "paid"].includes(
+          e.kind,
+        ),
     ).length;
   if (other > 0) bits.push(`${other} other to check`);
   if (!bits.length && s.allDone) bits.push("ready to close");
