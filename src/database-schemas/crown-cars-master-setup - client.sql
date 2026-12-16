@@ -1672,3 +1672,8 @@ select table_name, column_name from information_schema.columns
  where table_schema = 'public'
    and ((table_name = 'routes' and column_name in ('split_staff','pm_driver_id','pm_pa_id','am_driver_rate','pm_driver_rate','am_pa_rate','pm_pa_rate'))
      or (table_name = 'attendance' and column_name = 'pay_rates'));
+
+            ---============================================================
+     -- 28. UPDATE 2026-12-16 — Invoice lines (driver, PA, price change…)
+alter table public.invoices add column if not exists lines jsonb;
+notify pgrst, 'reload schema';

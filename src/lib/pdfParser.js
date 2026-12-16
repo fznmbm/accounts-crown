@@ -16,6 +16,9 @@ async function extractText(file) {
   return txt;
 }
 
+/** An invoice line for the PA ("PA", "PA escort"…): same days as the route */
+export const isPaLine = (description = "") => /^PA\b/i.test(description.trim());
+
 /**
  * Parse a Crown Cars invoice PDF.
  * Returns structured invoice data ready to save.
@@ -49,9 +52,36 @@ export async function parseInvoicePDF(file) {
   );
   const routeNumber = routeLine?.[1] || "";
   const routeName = routeLine?.[2]?.trim() || "";
-  const daysWorked = routeLine ? parseInt(routeLine[3]) : 0;
   const unitPrice = routeLine ? parseFloat(routeLine[4]) : 0;
   const lineAmount = routeLine ? parseFloat(routeLine[5].replace(/,/g, "")) : 0;
+
+  // Every line of the table: "<description> <qty> <unit price> £<amount>",
+  // from the route line down to Net Total — e.g. a route line plus a PA line,
+  // or a line before and after a price change
+  const lines = [];
+  const start = routeLine ? txt.indexOf(routeLine[0]) : -1;
+  const endAt = txt.search(/Net Total/i);
+  if (start >= 0) {
+    const table = txt.slice(start, endAt > start ? endAt : undefined);
+    const lineRe =
+      /(\S.*?)\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+£([\d,]+\.\d{2})/g;
+    let m;
+    while ((m = lineRe.exec(table)) !== null) {
+      lines.push({
+        description: m[1].trim(),
+        qty: parseFloat(m[2]),
+        unitPrice: parseFloat(m[3]),
+        amount: parseFloat(m[4].replace(/,/g, "")),
+      });
+    }
+  }
+  // Days = the route's own lines; a PA line is the same days again
+  const dayLines = lines.filter((l) => !isPaLine(l.description));
+  const daysWorked = dayLines.length
+    ? dayLines.reduce((s, l) => s + l.qty, 0)
+    : routeLine
+      ? parseInt(routeLine[3])
+      : 0;
 
   // Net total
   const netTotal = parseFloat(
@@ -84,6 +114,7 @@ export async function parseInvoicePDF(file) {
     netTotal,
     vat,
     total,
+    lines: lines.length > 1 ? lines : [],
     status: "unpaid",
     paidAmount: 0,
     fileName: file.name,

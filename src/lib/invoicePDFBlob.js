@@ -25,7 +25,7 @@ function rText(doc, text, x, y) {
 }
 
 // ── Line builder (mirrors invoiceGenerator.js logic) ─────────────────────────
-function buildLines({ route, bands, notes, standardDays, daysWorked }) {
+export function buildLines({ route, bands, notes, standardDays, daysWorked }) {
   const rNum = cleanNum(route.number);
   const usesBands =
     bands && Object.keys(bands).length > 0 && route.rateBands?.length > 0;

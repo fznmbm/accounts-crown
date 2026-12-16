@@ -24,7 +24,7 @@ import {
 } from "../lib/utils";
 // invoiceGenerator (HTML popup) removed — ZIP generation uses invoicePDFBlob exclusively
 //import { generateInvoicePDF } from "../lib/invoiceGenerator";
-import { generateInvoicePDFBlob } from "../lib/invoicePDFBlob";
+import { generateInvoicePDFBlob, buildLines } from "../lib/invoicePDFBlob";
 import { generateCreditNotePDFBlob } from "../lib/invoicePDFBlob";
 import JSZip from "jszip";
 import InvoiceGrid from "../components/InvoiceGrid";
@@ -72,6 +72,17 @@ const EMPTY = {
   status: "unpaid",
   paidAmount: "",
   receivedDate: "", // date for money entered by hand (cash-basis VAT)
+};
+
+// An invoice whose net isn't simply days × unit price: it has several lines
+// (PA, a price change, an extra charge). Its days are entered separately.
+const isMultiLine = (inv) => {
+  if (inv?.lines?.length > 1) return true;
+  const d = parseFloat(inv?.daysWorked);
+  const u = parseFloat(inv?.unitPrice);
+  const n = parseFloat(inv?.netTotal);
+  if (isNaN(d) || isNaN(u) || isNaN(n) || !n) return false;
+  return Math.abs(Math.round(d * u * 100) / 100 - n) > 0.01;
 };
 
 export default function Invoices() {
@@ -438,7 +449,9 @@ export default function Invoices() {
         pn > 0 && !isNaN(pv)
           ? Math.round((pv / pn) * 1000) / 1000
           : Number(settings?.vatRate ?? 20) / 100;
-      if (k === "daysWorked" || k === "unitPrice") {
+      // Days × price sets the net only on a one-line invoice — a multi-line
+      // one (PA, a price change) keeps its net
+      if ((k === "daysWorked" || k === "unitPrice") && !isMultiLine(p)) {
         const d = parseFloat(next.daysWorked);
         const u = parseFloat(next.unitPrice);
         if (isNaN(d) || isNaN(u)) return next;
@@ -761,6 +774,7 @@ export default function Invoices() {
         netTotal: Number(r.netTotal) || 0,
         vat: Number(r.vat) || 0,
         total: Number(r.total) || 0,
+        lines: r.lines || [],
         status: "unpaid",
         paidAmount: 0,
         fileName: r._file || r.fileName,
@@ -1059,6 +1073,42 @@ export default function Invoices() {
                   {parseErr}
                 </div>
               )}
+              {(() => {
+                // Imported before lines were read: a multi-line invoice may
+                // have only its first line's days
+                const check = invoices.filter(
+                  (i) =>
+                    !i.isRevised &&
+                    i.type !== "credit_note" &&
+                    !(i.lines?.length > 1) &&
+                    isMultiLine(i),
+                );
+                if (!check.length) return null;
+                return (
+                  <div className="alert-warn text-sm">
+                    <p className="font-medium text-amber-800 dark:text-amber-300">
+                      ⚠ {check.length} invoice{check.length !== 1 ? "s" : ""}{" "}
+                      with more than one charge — check the days are right
+                    </p>
+                    <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
+                      Days × unit price doesn&apos;t equal the net, so the
+                      invoice has another line (PA, a price change…). Days
+                      should be all the days invoiced. Open each to check.
+                    </p>
+                    <div className="flex flex-wrap gap-2 mt-2">
+                      {check.map((i) => (
+                        <button
+                          key={i.id}
+                          className="text-xs bg-white dark:bg-gray-800 border border-amber-200 dark:border-amber-700 text-amber-700 dark:text-amber-400 px-2.5 py-1 rounded-full hover:bg-amber-50 dark:hover:bg-amber-900/20"
+                          onClick={() => openEdit(i)}
+                        >
+                          #{i.invoiceNumber} · {i.daysWorked || 0} days
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
             </>
           )}
 
@@ -1136,6 +1186,19 @@ export default function Invoices() {
                             <span className="text-xs text-gray-400 dark:text-gray-500">
                               {r.routeName}
                             </span>
+                            {r.lines?.length > 1 && (
+                              <div className="mt-1 space-y-0.5">
+                                {r.lines.map((l, j) => (
+                                  <div
+                                    key={j}
+                                    className="text-[11px] text-gray-500 dark:text-gray-400"
+                                  >
+                                    {l.description} · {l.qty} ×{" "}
+                                    {fmt(l.unitPrice)}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
                           </td>
                           <td className="td font-mono text-xs text-gray-400 dark:text-gray-500">
                             {r.poNumber}
@@ -1902,10 +1965,10 @@ export default function Invoices() {
                             100,
                         0,
                       );
-                    const bandDays = r.rateBands.reduce(
-                      (s, b) => s + (Number(bands[b.id]) || 0),
-                      0,
-                    );
+                    // Additive bands are extra charges on the same days
+                    const bandDays = r.rateBands
+                      .filter((b) => !b.isAdditive)
+                      .reduce((s, b) => s + (Number(bands[b.id]) || 0), 0);
                     daysWorked = stdDays + bandDays;
                     const paAmount = r.primaryPAId
                       ? Math.round(
@@ -1957,6 +2020,13 @@ export default function Invoices() {
                     routeName: r.name,
                     daysWorked,
                     unitPrice: Math.round(unitPrice * 100) / 100,
+                    lines: buildLines({
+                      route: r,
+                      bands,
+                      notes: genNotes[r.id] || "",
+                      standardDays: Number(genDays[r.id] || 0),
+                      daysWorked,
+                    }),
                     netTotal,
                     vat,
                     total,
@@ -2238,7 +2308,14 @@ export default function Invoices() {
               </FormField>
             </FormGrid>
             <FormGrid cols={3}>
-              <FormField label="Days worked">
+              <FormField
+                label="Days worked"
+                hint={
+                  isMultiLine(form)
+                    ? "Multi-line invoice — the net isn't worked out from days"
+                    : undefined
+                }
+              >
                 <input
                   className="input"
                   type="number"

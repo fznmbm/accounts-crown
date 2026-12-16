@@ -136,6 +136,8 @@ const invoiceFromDb = (x) => ({
   originalInvoiceId: x.original_invoice_id || null,
   createdAt: x.created_at,
   notes: x.notes || "",
+  // Each line of the invoice (driver, PA, price change…), when known
+  lines: x.lines || [],
   // Credit notes: stored since 30 Nov 2026; older rows recognised by a
   // CN- number or a negative total
   type:
@@ -171,6 +173,7 @@ const invoiceToDb = (x, uid) => ({
   original_invoice_id: x.originalInvoiceId || null,
   created_at: x.createdAt,
   notes: x.notes || "",
+  lines: x.lines?.length ? x.lines : null,
   type: x.type || "invoice",
   client_id: x.clientId || null,
 });
