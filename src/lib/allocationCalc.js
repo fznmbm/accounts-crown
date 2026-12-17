@@ -677,7 +677,7 @@ export function updateAllocation(existing, calc) {
       days: c.days,
       amount: r2(c.days * (Number(old.rate) || 0)),
     };
-  };);
+  });
 
   const samePA = (existing.paStaffId || null) === (calc.paStaffId || null);
   const paRate = samePA ? Number(existing.paRate) || 0 : calc.paRate;
