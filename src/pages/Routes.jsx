@@ -1206,6 +1206,7 @@ export default function Routes() {
                           description: "",
                           wsccRate: "",
                           driverRate: "",
+                          paRate: "",
                         },
                       ],
                     }))
@@ -1228,8 +1229,14 @@ export default function Routes() {
                   key={band.id}
                   className="flex items-start gap-2 p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg"
                 >
-                  <div className="flex-1 grid grid-cols-3 gap-2">
-                    <div className="col-span-3 space-y-2">
+                  <div
+                    className={`flex-1 grid grid-cols-2 gap-2 ${
+                      !band.isAdditive && (form.primaryPAId || form.pmPaId)
+                        ? "sm:grid-cols-4"
+                        : "sm:grid-cols-3"
+                    }`}
+                  >
+                    <div className="col-span-full space-y-2">
                       <input
                         className="input text-sm"
                         placeholder="Description e.g. Extra PM pickup Wednesday"
@@ -1417,6 +1424,28 @@ export default function Routes() {
                         }
                       />
                     </div>
+                    {!band.isAdditive && (form.primaryPAId || form.pmPaId) && (
+                      <div>
+                        <label className="label mb-1">PA rate (£)</label>
+                        <input
+                          className="input text-sm"
+                          type="number"
+                          step="0.01"
+                          placeholder={
+                            form.paPayRate ? `Same (${form.paPayRate})` : "Same"
+                          }
+                          value={band.paRate ?? ""}
+                          onChange={(e) =>
+                            setForm((p) => ({
+                              ...p,
+                              rateBands: p.rateBands.map((b, j) =>
+                                j === i ? { ...b, paRate: e.target.value } : b,
+                              ),
+                            }))
+                          }
+                        />
+                      </div>
+                    )}
                     <div className="flex items-end pb-0.5">
                       <div className="w-full bg-green-50 dark:bg-green-900/20 rounded-lg px-3 py-2 text-center">
                         <p className="text-xs text-gray-500 dark:text-gray-400">

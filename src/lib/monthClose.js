@@ -80,6 +80,7 @@ export function getMonthClose({
   notes = [],
   monthCloses = [],
   mustSubmitTypes = null,
+  client = "Client", // who we invoice, e.g. "WSCC" (clientLabelOf)
   now = new Date(),
 }) {
   const m = Number(month);
@@ -341,7 +342,7 @@ export function getMonthClose({
   const needInvoice = invoiced.length + missed.length + held.length;
   const s3 = step(
     "invoices",
-    "WSCC invoices",
+    `${client} invoices`,
     "/invoices",
     invoiced.length + held.length,
     needInvoice,
@@ -548,7 +549,7 @@ export function getMonthClose({
     });
   const s6 = {
     key: "paid",
-    label: "WSCC paid",
+    label: `${client} paid`,
     link: "/remittances",
     progress: pct(money.received, money.invoicedGross),
     status:
@@ -597,9 +598,9 @@ export function getMonthClose({
   [s1, s2, s3, s4, s5].forEach((s) => {
     s.progress = s.total > 0 ? s.done / s.total : 0;
   });
-  // In the order the month is worked: attendance, WSCC invoices (before the
-  // month ends), allocations, staff claims, claim check, money in and out
-  const steps = [s1, s3, s2, s4, s5, s6, s7];
+  // In the order the month is worked: attendance, allocations, client
+  // invoices, staff claims, claim check, money in and out
+  const steps = [s1, s2, s3, s4, s5, s6, s7];
 
   // ── Notes (P1-20) ──────────────────────────────────────────────────────
   const monthNotes = notesFor(notes, { month: m, year: y });

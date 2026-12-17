@@ -541,7 +541,7 @@ export default function InvoiceGrid({
                   onChange={(e) =>
                     setHoldForm((f) => ({ ...f, note: e.target.value }))
                   }
-                  placeholder="e.g. PO requested from WSCC transport team 2 Dec"
+                  placeholder="e.g. PO requested from the transport team 2 Dec"
                 />
               </FormField>
             </div>

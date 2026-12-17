@@ -12,6 +12,7 @@ import {
   currentYear,
   isBeforeBooks,
   booksStartLabel,
+  clientLabelOf,
 } from "../lib/utils";
 import { getMonthMoney } from "../lib/money";
 
@@ -42,12 +43,7 @@ export default function Dashboard() {
     return s !== null ? parseInt(s) : currentYear();
   });
 
-  const defaultRecipient =
-    billingRecipients?.find((r) => r.isDefault) ||
-    billingRecipients?.[0] ||
-    null;
-  const clientLabel =
-    defaultRecipient?.shortName || defaultRecipient?.name || "Client";
+  const clientLabel = clientLabelOf(billingRecipients);
 
   // The month's money — same calculation as Reports and Month Close
   const money = getMonthMoney({

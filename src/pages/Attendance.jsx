@@ -19,6 +19,7 @@ import {
   fmt,
   pickStaff,
   staffLabel,
+  clientLabelOf,
 } from "../lib/utils";
 import {
   calcAllocation,
@@ -28,6 +29,8 @@ import {
   holidayRuns,
   lostHolidayDays,
   HOLIDAY_NO_RUN,
+  rateOn,
+  legRateOn,
 } from "../lib/allocationCalc";
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri"];
@@ -132,6 +135,7 @@ export default function Attendance() {
     setAllocations,
     invoices = [],
     submissions = [],
+    billingRecipients = [],
   } = useApp();
 
   // const [month, setMonth] = useState(currentMonth());
@@ -335,15 +339,20 @@ export default function Attendance() {
       amPa: a.amPaName,
       pmPa: a.pmPaName,
     })[key] || "";
-  // The last price this person got on this route for this kind of shift
-  const lastPrice = (routeId, key, who, date) => {
+  // The last price this person got on this route for this kind of shift —
+  // only from a day on the same rate (not from before a rate band, or from
+  // a weekday with its own band)
+  const lastPrice = (route, key, who, date) => {
+    const role = /pa/i.test(key) ? "pa" : "driver";
+    const rateNow = rateOn(route, date, role);
     const prev = attendance
       .filter(
         (a) =>
-          a.routeId === routeId &&
+          a.routeId === route.id &&
           a.date < date &&
           numOrNull(a.payRates?.[key]) != null &&
-          whoFor(a, key) === who,
+          whoFor(a, key) === who &&
+          rateOn(route, a.date, role) === rateNow,
       )
       .sort((a, b) => (a.date < b.date ? 1 : -1))[0];
     return prev ? Number(prev.payRates[key]) : null;
@@ -352,14 +361,14 @@ export default function Attendance() {
   const payItems = (f) => {
     if (!f || f.status === "no_run") return [];
     const r = routes.find((x) => x.id === f.routeId) || {};
-    const dRate = Number(r.driverDailyRate) || 0;
-    const pRate = Number(r.paPayRate) || 0;
-    const sp = (v) => (r.splitStaff ? numOrNull(v) : null);
+    // The rates in force on this day (rate bands included)
+    const dRate = rateOn(r, f.date, "driver");
+    const pRate = rateOn(r, f.date, "pa");
     const leg = {
-      amDriver: sp(r.amDriverRate) ?? dRate / 2,
-      pmDriver: sp(r.pmDriverRate) ?? dRate / 2,
-      amPa: sp(r.amPaRate) ?? pRate / 2,
-      pmPa: sp(r.pmPaRate) ?? pRate / 2,
+      amDriver: legRateOn(r, f.date, "driver", "am"),
+      pmDriver: legRateOn(r, f.date, "driver", "pm"),
+      amPa: legRateOn(r, f.date, "pa", "am"),
+      pmPa: legRateOn(r, f.date, "pa", "pm"),
     };
     const dayDays = f.status === "half_day" ? 0.5 : Number(f.daysValue ?? 1);
     const def = {
@@ -399,7 +408,7 @@ export default function Attendance() {
           label,
           who,
           name: nameFor(f, key),
-          suggested: lastPrice(r.id, key, who, f.date) ?? r2(def[key]),
+          suggested: lastPrice(r, key, who, f.date) ?? r2(def[key]),
         };
       })
       .filter(Boolean);
@@ -1190,7 +1199,7 @@ export default function Attendance() {
             Number(inv.daysWorked) !== calc.totalDays
           )
             warnings.push(
-              `WSCC invoice #${inv.invoiceNumber} says ${inv.daysWorked} days — attendance now has ${calc.totalDays}. Revise it on Invoices.`,
+              `${clientLabelOf(billingRecipients)} invoice #${inv.invoiceNumber} says ${inv.daysWorked} days — attendance now has ${calc.totalDays}. Revise it on Invoices.`,
             );
           drift
             .filter((d) => d.staffId)

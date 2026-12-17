@@ -25,6 +25,60 @@ export const routeMonthRecords = (attendance, route, month, year) => {
   );
 };
 
+// ── Pay rates on a date, with rate bands ────────────────────────────────────
+// A band that isn't "extra" replaces the route's pay from a date (effective
+// from) or on some weekdays. Bands can set the driver's pay, the PA's, or both.
+
+const toNum = (v) =>
+  v === "" || v == null || isNaN(Number(v)) ? null : Number(v);
+const bandPay = (b, role) => toNum(role === "pa" ? b.paRate : b.driverRate);
+const baseDay = (route, role) =>
+  Number(role === "pa" ? route.paPayRate : route.driverDailyRate) || 0;
+
+/** True when the route has bands that change someone's pay on some days */
+export const hasPayBands = (route) =>
+  (route.rateBands || []).some(
+    (b) =>
+      !b.isAdditive &&
+      (b.effectiveFrom || b.dayOfWeek?.length > 0) &&
+      (bandPay(b, "driver") != null || bandPay(b, "pa") != null),
+  );
+
+/**
+ * A whole day's pay for a role ("driver" | "pa") on a route on a date: the
+ * latest dated band in force, else a weekday band for that day, else the
+ * route's rate.
+ */
+export function rateOn(route, date, role = "driver") {
+  const bands = (route.rateBands || []).filter(
+    (b) => !b.isAdditive && bandPay(b, role) != null,
+  );
+  const dated = bands
+    .filter((b) => b.effectiveFrom && b.effectiveFrom <= date)
+    .sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? 1 : -1))[0];
+  if (dated) return bandPay(dated, role);
+  const dow = new Date(date).getDay();
+  const day = bands.find(
+    (b) => !b.effectiveFrom && (b.dayOfWeek || []).includes(dow),
+  );
+  if (day) return bandPay(day, role);
+  return baseDay(route, role);
+}
+
+/**
+ * Half a day's pay (leg "am" | "pm") on a date. A split route's own AM/PM
+ * rates are scaled by any band; otherwise half the day rate.
+ */
+export function legRateOn(route, date, role, leg) {
+  const day = rateOn(route, date, role);
+  const set = route.splitStaff
+    ? toNum(route[`${leg}${role === "pa" ? "Pa" : "Driver"}Rate`])
+    : null;
+  if (set == null) return day / 2;
+  const base = baseDay(route, role);
+  return base > 0 ? r2((set * day) / base) : day / 2;
+}
+
 /**
  * The allocation attendance says a route should have for a month.
  * Returns the allocation's fields (no id / createdAt), or null when nobody
@@ -96,12 +150,9 @@ function calcBase({ route, records, staff = [], month, year }) {
     byMost;
   if (!regular) return null;
 
-  const regularRate = route.driverDailyRate || 0;
+  const baseRate = route.driverDailyRate || 0;
 
   // ── Regular driver's pay, with rate bands ──
-  const datedBand = (route.rateBands || []).find(
-    (b) => !b.isAdditive && b.effectiveFrom,
-  );
   const dayBand = (route.rateBands || []).find(
     (b) => !b.isAdditive && !b.effectiveFrom,
   );
@@ -115,50 +166,32 @@ function calcBase({ route, records, staff = [], month, year }) {
     return a.driverId === regular.driverId ? (a.daysValue ?? 1) : 0;
   };
 
+  let regularRate = baseRate;
   let regularAmount = r2(regular.days * regularRate);
   let rateNote = "";
   let hasRateSplit = false;
-  if (datedBand && regular.driverId) {
-    // Mid-month rate change
-    const newRate = parseFloat(datedBand.driverRate) || regularRate;
-    let pay = 0;
-    let before = 0;
-    let after = 0;
+  if (hasPayBands(route) && regular.driverId) {
+    // Rate bands: each day at the rate in force on it
+    const byRate = new Map();
     opRecords.forEach((a) => {
       const d = regularShare(a);
-      const isAfter = a.date >= datedBand.effectiveFrom;
-      pay += d * (isAfter ? newRate : regularRate);
-      if (isAfter) after += d;
-      else before += d;
+      if (!d) return;
+      const rt = rateOn(route, a.date, "driver");
+      byRate.set(rt, (byRate.get(rt) || 0) + d);
     });
-    regularAmount = r2(pay);
-    if (before > 0 && after > 0) {
+    regularAmount = r2([...byRate].reduce((s, [rt, d]) => s + rt * d, 0));
+    if (byRate.size === 1) regularRate = [...byRate.keys()][0];
+    else if (byRate.size > 1) {
       hasRateSplit = true;
-      rateNote = `Rate change ${new Date(datedBand.effectiveFrom).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}: ${before}d × £${regularRate} + ${after}d × £${newRate}`;
+      rateNote = `Rate bands: ${[...byRate].map(([rt, d]) => `${d}d × £${rt}`).join(" + ")} = £${regularAmount}`;
     }
-  } else if (dayBand) {
-    const bandRate = parseFloat(dayBand.driverRate) || regularRate;
-    if (dayBand.dayOfWeek?.length > 0 && regular.driverId) {
-      // Day-of-week rate, e.g. "Mon & Fri £100"
-      let pay = 0;
-      let std = 0;
-      let band = 0;
-      opRecords.forEach((a) => {
-        const d = regularShare(a);
-        const isBand = dayBand.dayOfWeek.includes(new Date(a.date).getDay());
-        pay += d * (isBand ? bandRate : regularRate);
-        if (isBand) band += d;
-        else std += d;
-      });
-      regularAmount = r2(pay);
-      if (band > 0) {
-        hasRateSplit = true;
-        rateNote = `Rate split (${dayBand.description}): ${std}d × £${regularRate} + ${band}d × £${bandRate} = £${regularAmount}`;
-      }
-    } else {
-      hasRateSplit = true;
-      rateNote = `Day-specific rate band "${dayBand.description}" (£${bandRate}/day for some days) — review and adjust owed amount.`;
-    }
+  } else if (
+    dayBand &&
+    !(dayBand.dayOfWeek?.length > 0) &&
+    toNum(dayBand.driverRate) != null
+  ) {
+    hasRateSplit = true;
+    rateNote = `Day-specific rate band "${dayBand.description}" (£${dayBand.driverRate}/day for some days) — review and adjust owed amount.`;
   }
 
   // ── Cover drivers (rate defaults to the regular rate — edit if different) ──
@@ -169,8 +202,8 @@ function calcBase({ route, records, staff = [], month, year }) {
       staffId: c.driverId || "",
       staffName: c.name || staff.find((s) => s.id === c.driverId)?.name || "",
       days: c.days,
-      rate: regularRate,
-      amount: r2(c.days * regularRate),
+      rate: baseRate,
+      amount: r2(c.days * baseRate),
       isExternal: c.isExternal || !c.driverId,
     }));
 
@@ -183,6 +216,27 @@ function calcBase({ route, records, staff = [], month, year }) {
   const paSplit = primaryPAId ? paDaysFromAttendance(opRecords) : [];
   const regularPA = paSplit.find((p) => p.staffId === primaryPAId);
   const paDays = regularPA?.days || 0;
+  // Regular PA's pay, with rate bands (days counted as PA days are)
+  let paRate = paPayRate;
+  let paAmount = r2(paDays * paPayRate);
+  if (primaryPAId && hasPayBands(route)) {
+    const byRate = new Map();
+    opRecords.forEach((a) =>
+      dayUnits(a)
+        .filter((u) => u.role === "pa" && u.staffId === primaryPAId)
+        .forEach((u) => {
+          const rt = rateOn(route, a.date, "pa");
+          byRate.set(rt, (byRate.get(rt) || 0) + u.days);
+        }),
+    );
+    paAmount = r2([...byRate].reduce((s, [rt, d]) => s + rt * d, 0));
+    if (byRate.size === 1) paRate = [...byRate.keys()][0];
+    else if (byRate.size > 1) {
+      hasRateSplit = true;
+      const note = `PA rate bands: ${[...byRate].map(([rt, d]) => `${d}d × £${rt}`).join(" + ")} = £${paAmount}`;
+      rateNote = rateNote ? `${rateNote}. ${note}` : note;
+    }
+  }
   const paCoverEntries = paSplit
     .filter((p) => p !== regularPA)
     .map((p) => ({
@@ -222,8 +276,8 @@ function calcBase({ route, records, staff = [], month, year }) {
     paStaffId: primaryPAId || null,
     paStaffName: primaryPA?.name || "",
     paDays,
-    paRate: paPayRate,
-    paAmount: r2(paDays * paPayRate),
+    paRate,
+    paAmount,
     additiveEntries: [],
     hasRateSplit,
   };
@@ -251,6 +305,7 @@ function dayUnits(a) {
   const push = (role, leg, staffId, name, isExternal, days, price) => {
     if (!staffId && !name) return;
     out.push({
+      date: a.date,
       role,
       leg,
       staffId: staffId || "",
@@ -346,8 +401,6 @@ const legacyCover = (coverEntries) => {
 /** One-person route with prices recorded on some days: only covers change */
 function withDayPrices({ route, records, staff }, base) {
   if (!base.regularStaffId) return base;
-  const dRate = route.driverDailyRate || 0;
-  const pRate = route.paPayRate || 0;
   const units = [];
   records.forEach((a) =>
     dayUnits(a).forEach((u) => {
@@ -357,7 +410,7 @@ function withDayPrices({ route, records, staff }, base) {
         (!route.primaryPAId || u.staffId === route.primaryPAId)
       )
         return;
-      const def = u.days * (u.role === "pa" ? pRate : dRate);
+      const def = u.days * rateOn(route, u.date, u.role);
       units.push({
         ...u,
         kind: "cover",
@@ -439,7 +492,9 @@ function calcSplit({ route, records, staff }, base) {
           days: l.days,
           kind,
           priced,
-          amount: priced ? l.price : l.days * 2 * rates[u.role][l.leg],
+          amount: priced
+            ? l.price
+            : l.days * 2 * legRateOn(route, u.date, u.role, l.leg),
         });
       });
     }),
@@ -467,14 +522,14 @@ function calcSplit({ route, records, staff }, base) {
     regularStaffId: regular.driver.am,
     regularDays,
     regularRate,
-    regularAmount: r2(regularDays * regularRate),
+    regularAmount: r2(regDriver.reduce((s, u) => s + u.amount, 0)),
     coverEntries,
     ...legacyCover(coverEntries),
     paStaffId: regular.pa.am || null,
     paStaffName: paStaff?.name || "",
     paDays: hasPA ? paDays : 0,
     paRate: hasPA ? paRate : 0,
-    paAmount: hasPA ? r2(paDays * paRate) : 0,
+    paAmount: hasPA ? r2(regPA.reduce((s, u) => s + u.amount, 0)) : 0,
     hasRateSplit: false,
     notes: `Auto-generated from attendance register. Different AM/PM staff — driver AM £${r2(rates.driver.am)}, PM £${r2(rates.driver.pm)} a run${hasPA ? `; PA AM £${r2(rates.pa.am)}, PM £${r2(rates.pa.pm)} a run` : ""}.`,
   };
@@ -489,7 +544,8 @@ export function calcAllocation(args) {
   const base = calcBase(args);
   if (!base) return base;
   if (args.route.splitStaff) return calcSplit(args, base);
-  if (hasDayPrices(args.records)) return withDayPrices(args, base);
+  if (hasDayPrices(args.records) || hasPayBands(args.route))
+    return withDayPrices(args, base);
   return base;
 }
 
@@ -598,6 +654,22 @@ export function updateAllocation(existing, calc) {
       );
       return old ? { ...c, id: old.id } : c;
     }
+    // The same person at more than one rate (a rate band in the month):
+    // the band rates are the truth
+    const lines = (calc.coverEntries || []).filter(
+      (x) =>
+        !x.priced &&
+        !x.kind &&
+        (x.role === "pa" ? "pa" : "driver") === role &&
+        personKey(role, x.staffId, x.staffName) ===
+          personKey(role, c.staffId, c.staffName),
+    );
+    if (lines.length > 1) {
+      const old = oldCover.find(
+        (o) => same(o) && !o.priced && Number(o.rate) === c.rate,
+      );
+      return old ? { ...c, id: old.id } : c;
+    }
     const old = oldCover.find((o) => same(o) && !o.priced);
     if (!old) return c;
     return {
@@ -605,7 +677,7 @@ export function updateAllocation(existing, calc) {
       days: c.days,
       amount: r2(c.days * (Number(old.rate) || 0)),
     };
-  });
+  };);
 
   const samePA = (existing.paStaffId || null) === (calc.paStaffId || null);
   const paRate = samePA ? Number(existing.paRate) || 0 : calc.paRate;
@@ -630,7 +702,10 @@ export function updateAllocation(existing, calc) {
       : calc.paStaffName,
     paDays: calc.paDays,
     paRate,
-    paAmount: r2(calc.paDays * paRate),
+    paAmount:
+      !samePA || paRate === calc.paRate
+        ? calc.paAmount // includes rate bands
+        : r2(calc.paDays * paRate),
     hasRateSplit: existing.hasRateSplit || calc.hasRateSplit,
   };
 }

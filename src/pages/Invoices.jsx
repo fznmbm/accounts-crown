@@ -21,6 +21,7 @@ import {
   invoiceKey,
   liveInvoiceFor,
   isBeforeBooks,
+  clientLabelOf,
 } from "../lib/utils";
 // invoiceGenerator (HTML popup) removed — ZIP generation uses invoicePDFBlob exclusively
 //import { generateInvoicePDF } from "../lib/invoiceGenerator";
@@ -1103,7 +1104,7 @@ export default function Invoices() {
                   <p className="text-xs text-red-700 dark:text-red-400 mt-0.5">
                     Attendance changed after invoicing. Revise it (not paid
                     yet), credit the difference (paid), fix attendance — or mark
-                    it as checked if WSCC agreed.
+                    it as checked if {clientLabelOf(billingRecipients)} agreed.
                   </p>
                   <div className="mt-2 space-y-2">
                     {toRevise.map((x) => {
@@ -1150,8 +1151,7 @@ export default function Invoices() {
                                 message: `Invoiced ${x.invoiced} days, attendance has ${x.recorded}. The flag clears — and comes back if attendance changes again.`,
                                 input: {
                                   label: "Reason",
-                                  placeholder:
-                                    "e.g. WSCC agreed to pay the inset day",
+                                  placeholder: `e.g. ${clientLabelOf(billingRecipients)} agreed to pay the inset day`,
                                   required: true,
                                 },
                                 confirmLabel: "Mark as checked",
@@ -2732,7 +2732,7 @@ export default function Invoices() {
                 onChange={(e) =>
                   setCreditForm((p) => ({ ...p, reason: e.target.value }))
                 }
-                placeholder="e.g. 2 days disputed by WSCC — route did not run 14–15 Apr"
+                placeholder={`e.g. 2 days disputed by ${clientLabelOf(billingRecipients)} — route did not run 14–15 Apr`}
               />
             </FormField>
             <div className="p-3 bg-purple-50 dark:bg-purple-900/10 border border-purple-200 dark:border-purple-800 rounded-lg text-xs text-purple-700 dark:text-purple-400">

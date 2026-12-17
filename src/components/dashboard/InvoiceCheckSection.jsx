@@ -14,14 +14,15 @@ export function urgent(ctx) {
 
 export default function InvoiceCheckSection({ ctx }) {
   const list = getList(ctx);
+  const client = ctx.clientLabel || "Client";
   if (!list.length) return null;
   return (
     <div className="rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/20 p-4">
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
         <div className="min-w-0">
           <p className="text-sm font-semibold text-red-800 dark:text-red-300 mb-2">
-            ⚠ {list.length} WSCC invoice{list.length !== 1 ? "s" : ""} no longer
-            match attendance
+            ⚠ {list.length} {client} invoice{list.length !== 1 ? "s" : ""} no
+            longer match attendance
           </p>
           <div className="flex flex-wrap gap-2">
             {list.slice(0, 8).map((x) => (

@@ -7,7 +7,7 @@ import DropZone from "../components/DropZone";
 import { parseRemittancePDF } from "../lib/pdfParser";
 import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
-import { uid, fmt, fmtD, liveInvoiceFor } from "../lib/utils";
+import { uid, fmt, fmtD, liveInvoiceFor, clientLabelOf } from "../lib/utils";
 
 // Matching (B-30): "INV-1407", "001407" and "1407" are the same invoice;
 // "1407-R1" and "CN-1407" are separate. A line naming a replaced invoice pays
@@ -58,12 +58,7 @@ export default function Remittances() {
     setInvoices,
     billingRecipients,
   } = useApp();
-  const defaultRecipient =
-    billingRecipients?.find((r) => r.isDefault) ||
-    billingRecipients?.[0] ||
-    null;
-  const clientLabel =
-    defaultRecipient?.shortName || defaultRecipient?.name || "Client";
+  const clientLabel = clientLabelOf(billingRecipients);
   const [parsing, setParsing] = useState(false);
   const [parseErr, setParseErr] = useState("");
   const [preview, setPreview] = useState(null);

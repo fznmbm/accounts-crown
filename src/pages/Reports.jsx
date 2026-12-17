@@ -12,6 +12,7 @@ import {
   cleanNum,
   getAllocTotalCost,
   isBeforeBooks,
+  clientLabelOf,
 } from "../lib/utils";
 import { getMonthMoney } from "../lib/money";
 import { monthCosts } from "../lib/payroll";
@@ -167,12 +168,7 @@ export default function Reports() {
   const [journeyFrom, setJourneyFrom] = useState("");
   const [journeyTo, setJourneyTo] = useState("");
   const [journeyShowNoRun, setJourneyShowNoRun] = useState(false);
-  const defaultRecipient =
-    billingRecipients?.find((r) => r.isDefault) ||
-    billingRecipients?.[0] ||
-    null;
-  const clientLabel =
-    defaultRecipient?.shortName || defaultRecipient?.name || "Client";
+  const clientLabel = clientLabelOf(billingRecipients);
   const [exportOpen, setExportOpen] = useState(false); // tap-to-open menu
   const [year, setYear] = useState(() => {
     const s = localStorage.getItem("reports_year");

@@ -80,7 +80,7 @@ export default function MonthLock() {
             autoFocus
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            placeholder="e.g. WSCC queried Route 115's days — corrected the register"
+            placeholder="e.g. Route 115's days were queried — corrected the register"
           />
         </FormField>
       </div>

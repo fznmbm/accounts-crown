@@ -6,7 +6,7 @@ import { useAuth } from "../context/AuthContext";
 import Modal, { FormField, ModalFooter } from "../components/Modal";
 import { useNotes, useNoteContext } from "../context/NotesContext";
 import PageHeader from "../components/PageHeader";
-import { MONTHS, YEARS, fmt, uid } from "../lib/utils";
+import { MONTHS, YEARS, fmt, uid, clientLabelOf } from "../lib/utils";
 import { getMonthClose, getOpenMonths } from "../lib/monthClose";
 import { scopeLabel, pk } from "../lib/notes";
 
@@ -70,6 +70,7 @@ export default function MonthClose() {
     notes = [],
     monthCloses = [],
     settings = {},
+    billingRecipients = [],
     setNotes,
     setMonthCloses,
   } = app;
@@ -124,6 +125,7 @@ export default function MonthClose() {
     monthCloses,
     mustSubmitTypes: settings?.mustSubmitTypes,
     settings,
+    client: clientLabelOf(billingRecipients),
   };
 
   const mc = useMemo(
@@ -609,7 +611,10 @@ export default function MonthClose() {
             <div className="border-t border-gray-100 dark:border-gray-800 pt-3">
               <h3 className="section-title mb-2">Progress</h3>
               <dl className="text-sm space-y-1">
-                <Row label="Received from WSCC" value={fmt(money.received)} />
+                <Row
+                  label={`Received from ${data.client}`}
+                  value={fmt(money.received)}
+                />
                 <Row
                   label="Still to come"
                   value={
@@ -641,7 +646,10 @@ export default function MonthClose() {
                 Bank in {MONTHS[period.month]}
               </h3>
               <dl className="text-sm space-y-1">
-                <Row label="In (WSCC)" value={`+${fmt(money.cashIn)}`} />
+                <Row
+                  label={`In (${data.client})`}
+                  value={`+${fmt(money.cashIn)}`}
+                />
                 <Row
                   label="Out (staff)"
                   value={`−${fmt(money.cashOut)}`}
@@ -736,8 +744,8 @@ export default function MonthClose() {
                   }
                   placeholder={
                     closeForm.mode === "close"
-                      ? "e.g. Route 115 waiting on PO from WSCC — will invoice when it arrives"
-                      : "e.g. WSCC sent a late credit note for October"
+                      ? `e.g. Route 115 waiting on PO from ${data.client} — will invoice when it arrives`
+                      : `e.g. ${data.client} sent a late credit note for October`
                   }
                 />
               </FormField>

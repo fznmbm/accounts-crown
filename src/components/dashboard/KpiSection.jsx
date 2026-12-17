@@ -55,7 +55,7 @@ export default function KpiSection({ ctx }) {
           label="VAT invoiced"
           value={fmt(money.vatInvoiced)}
           color="blue"
-          sub="Due to HMRC when WSCC pays"
+          sub={`Due to HMRC when ${clientLabel} pays`}
         />
       </div>
     </>

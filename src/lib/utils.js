@@ -66,6 +66,15 @@ export const booksStartLabel = (settings) => {
   return k == null ? "" : `${MONTHS[k % 12]} ${Math.floor(k / 12)}`;
 };
 
+// ── Who we invoice (white-label) ─────────────────────────────────────────────
+// The default billing recipient's short name (e.g. "WSCC"), else its name,
+// else "Client" — for labels, so no client's name is written into the app.
+export const clientLabelOf = (billingRecipients) => {
+  const r =
+    billingRecipients?.find((x) => x.isDefault) || billingRecipients?.[0];
+  return r?.shortName || r?.name || "Client";
+};
+
 // ── Invoice number matching (B-30) ───────────────────────────────────────────
 // One key per invoice: "INV-1407", "1407" and "Route 1407" all match, but a
 // revision ("5012-R1") and a credit note ("CN-5012", "CN-5012-2") each keep
