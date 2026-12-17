@@ -28,6 +28,9 @@ import {
   routeMonthRecords,
   allocationDrift,
   updateAllocation,
+  allocationPayDrift,
+  applyRouteRates,
+  withRatesKept,
 } from "../lib/allocationCalc";
 
 const sumDays = (list) =>
@@ -542,13 +545,47 @@ export default function Allocations() {
       const drift = allocationDrift(a, calc);
       if (drift.length)
         out[a.id] = { drift, updated: updateAllocation(a, calc) };
+      else {
+        // Days agree — does the pay match the route's rates?
+        const pay = allocationPayDrift(a, calc);
+        if (pay.length) out[a.id] = { pay, calc };
+      }
     });
     return out;
   }, [allocations, attendance, routes, staff, monthF, yearF]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Pay differs from the route's rates: apply them, or keep these
+  const applyRates = async (a) => {
+    const s = staleById[a.id];
+    if (!s?.pay) return;
+    const ok = await setAllocations(
+      allocations.map((x) => (x.id === a.id ? applyRouteRates(a, s.calc) : x)),
+      {
+        action: "update",
+        label: `Route rates applied — Route ${cleanNum(a.routeNumber)} (${MONTHS[a.month]} ${a.year})`,
+      },
+    );
+    if (ok !== false) toast.success("Route rates applied.");
+  };
+  const keepRates = async (a) => {
+    const s = staleById[a.id];
+    if (!s?.pay) return;
+    const ok = await setAllocations(
+      allocations.map((x) =>
+        x.id === a.id ? { ...x, notes: withRatesKept(a, s.calc) } : x,
+      ),
+      {
+        action: "update",
+        label: `Rates kept — Route ${cleanNum(a.routeNumber)} (${MONTHS[a.month]} ${a.year})`,
+      },
+    );
+    if (ok !== false)
+      toast.success("Kept. It will ask again if the route's rates change.");
+  };
+
   const updateFromAttendance = async (a) => {
     const s = staleById[a.id];
-    if (!s) return;
+    if (!s?.updated) return;
     const ok = await setAllocations(
       allocations.map((x) => (x.id === a.id ? s.updated : x)),
       {
@@ -576,7 +613,36 @@ export default function Allocations() {
             {MONTHS[a.month]}. Keep one and delete the other.
           </p>
         )}
-        {s && (
+        {s?.pay && (
+          <div className="text-xs text-amber-700 dark:text-amber-300">
+            <p>
+              ⚠ Pay differs from the route&apos;s rates:{" "}
+              {s.pay
+                .map(
+                  (d) =>
+                    `${d.role === "driver" && d.staffId === a.regularStaffId ? `${who(d)} (regular)` : who(d)} ${fmt(d.from)} → ${fmt(d.to)}`,
+                )
+                .join(" · ")}
+            </p>
+            {!dup && (
+              <div className="mt-0.5 flex flex-wrap gap-x-3">
+                <button
+                  className="text-blue-600 dark:text-blue-400 underline"
+                  onClick={() => applyRates(a)}
+                >
+                  Apply route rates
+                </button>
+                <button
+                  className="text-gray-500 dark:text-gray-400 underline"
+                  onClick={() => keepRates(a)}
+                >
+                  Keep these
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+        {s?.drift && (
           <div className="text-xs text-amber-700 dark:text-amber-300">
             <p>
               ⚠ Out of date with attendance:{" "}
