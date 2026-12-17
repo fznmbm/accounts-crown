@@ -710,6 +710,105 @@ export function updateAllocation(existing, calc) {
   };
 }
 
+// ── Pay that differs from the route's rates ─────────────────────────────────
+// The days agree with attendance but the pay doesn't — a rate band added or a
+// route rate changed after the allocation was made, or a rate typed by hand.
+// Shown with "Apply route rates" / "Keep these"; keeping writes a marker
+// with a fingerprint of everyone's route-rate pay, so it comes back if the
+// route's rates change.
+
+const KEPT_RE = /\s*\[rates kept: ([0-9a-z]+)\]/;
+/** Short fingerprint of everyone's pay (person and amount) */
+const payPrint = (m) => {
+  const str = [...m]
+    .map(([k, p]) => `${k}=${r2(p.amount)}`)
+    .sort()
+    .join(";");
+  let h = 5381;
+  for (let i = 0; i < str.length; i++) h = (h * 33) ^ str.charCodeAt(i);
+  return (h >>> 0).toString(36);
+};
+
+/** Pay per person on an allocation: Map key → { role, staffId, name, amount } */
+function payByPerson(a) {
+  const m = new Map();
+  const add = (role, staffId, name, amount) => {
+    if (!staffId && !name) return;
+    const k = personKey(role, staffId, name);
+    const cur = m.get(k) || {
+      role,
+      staffId: staffId || "",
+      name: name || "",
+      amount: 0,
+    };
+    cur.amount += Number(amount) || 0;
+    m.set(k, cur);
+  };
+  add("driver", a.regularStaffId, "", a.regularAmount);
+  (a.coverEntries || []).forEach((c) =>
+    add(c.role === "pa" ? "pa" : "driver", c.staffId, c.staffName, c.amount),
+  );
+  if (a.paStaffId) add("pa", a.paStaffId, a.paStaffName, a.paAmount);
+  return m;
+}
+
+/**
+ * Where an allocation's pay differs from what the route's rates give, when
+ * the days already agree. [] when they agree, or when you chose to keep
+ * these rates. Else [{ role, staffId, name, from, to }].
+ */
+export function allocationPayDrift(existing, calc) {
+  if (!calc || allocationDrift(existing, calc).length) return [];
+  const a = payByPerson(existing);
+  const b = payByPerson(calc);
+  const kept = (existing.notes || "").match(KEPT_RE);
+  if (kept && kept[1] === payPrint(b)) return [];
+  const out = [];
+  new Set([...a.keys(), ...b.keys()]).forEach((k) => {
+    const from = r2(a.get(k)?.amount || 0);
+    const to = r2(b.get(k)?.amount || 0);
+    if (Math.abs(from - to) > 0.009) {
+      const p = b.get(k) || a.get(k);
+      out.push({ role: p.role, staffId: p.staffId, name: p.name, from, to });
+    }
+  });
+  return out;
+}
+
+/** The allocation with the route's rates applied. Keeps extras, absence
+ *  reason and your own notes; line ids are kept for the same lines. */
+export function applyRouteRates(existing, calc) {
+  const old = existing.coverEntries || [];
+  const coverEntries = (calc.coverEntries || []).map((c) => {
+    const role = c.role === "pa" ? "pa" : "driver";
+    const o = old.find(
+      (x) =>
+        (x.role === "pa" ? "pa" : "driver") === role &&
+        personKey(role, x.staffId, x.staffName) ===
+          personKey(role, c.staffId, c.staffName) &&
+        (x.kind || "cover") === (c.kind || "cover") &&
+        Number(x.rate) === c.rate,
+    );
+    return o ? { ...c, id: o.id } : c;
+  });
+  const notes = (existing.notes || "").replace(KEPT_RE, "");
+  return {
+    ...existing,
+    regularRate: calc.regularRate,
+    regularAmount: calc.regularAmount,
+    coverEntries,
+    ...legacyCover(coverEntries),
+    paRate: calc.paRate,
+    paAmount: calc.paAmount,
+    hasRateSplit: calc.hasRateSplit,
+    notes: notes.startsWith("Auto-generated") ? calc.notes : notes,
+  };
+}
+
+/** Notes with "keep these rates" recorded against the route-rate pay */
+export const withRatesKept = (existing, calc) =>
+  `${(existing.notes || "").replace(KEPT_RE, "")} [rates kept: ${payPrint(payByPerson(calc))}]`.trim();
+
 // ── Days recorded as run on a holiday (B-25) ────────────────────────────────
 // A holiday added after the register was filled leaves "ran" days on it, and
 // allocations and invoices then include them. Returns those records.
