@@ -13,7 +13,7 @@ import {
   currentYear,
 } from "../lib/utils";
 import { getExpectedSubmissions, claimDueDate } from "../lib/monthStatus";
-import { checkClaim, dayLabel } from "../lib/claimCheck";
+import { checkClaim, dayLabel, itemsText } from "../lib/claimCheck";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import DocumentUploader from "../components/DocumentUploader";
@@ -1104,9 +1104,37 @@ export default function InvoiceSubmissions() {
                                 Recorded {r.recorded ? fmt(r.recorded) : "—"}
                               </span>
                             </div>
-                            <p className="text-xs text-gray-500 dark:text-gray-400">
-                              {r.reason}
-                            </p>
+                            {/* What's behind each figure */}
+                            <div className="text-xs text-gray-600 dark:text-gray-300 space-y-0.5">
+                              {r.claimedItems?.length > 0 && (
+                                <p>
+                                  <span className="text-gray-400">
+                                    Claimed:
+                                  </span>{" "}
+                                  {itemsText(r.claimedItems, "label")}
+                                </p>
+                              )}
+                              {r.routes.length > 0 && (
+                                <p>
+                                  <span className="text-gray-400">
+                                    Recorded:
+                                  </span>{" "}
+                                  {itemsText(r.routes)}
+                                </p>
+                              )}
+                            </div>
+                            {r.moved && (
+                              <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                                ↔ {r.moved.what} {fmt(r.moved.amount)} — claimed
+                                and recorded on different days (
+                                {dayLabel(r.moved.date)})
+                              </p>
+                            )}
+                            {viewing.status !== "submitted" && (
+                              <p className="text-xs text-gray-500 dark:text-gray-400">
+                                {r.reason}
+                              </p>
+                            )}
                             {viewing.status === "submitted" && (
                               <div className="flex gap-2 items-center">
                                 <input
