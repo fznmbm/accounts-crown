@@ -184,6 +184,32 @@ export default function Payments() {
     };
   };
 
+  // A staff member's allocations (routes) for a work month
+  const routesFor = (staffId, month, year) =>
+    staffId
+      ? allocations.filter(
+          (a) =>
+            (a.regularStaffId === staffId ||
+              a.tempStaffId === staffId ||
+              (a.coverEntries || []).some((c) => c.staffId === staffId) ||
+              a.paStaffId === staffId ||
+              (a.additiveEntries || []).some((e) => e.staffId === staffId)) &&
+            a.month === Number(month) &&
+            a.year === Number(year),
+        )
+      : [];
+  // A new payment covers all their routes for the month — ticked for you
+  // when the person or month changes (untick any it doesn't cover)
+  const withRoutes = (next) =>
+    editing || next.isExternal
+      ? next
+      : {
+          ...next,
+          allocationIds: routesFor(next.staffId, next.month, next.year).map(
+            (a) => a.id,
+          ),
+        };
+
   // Open the payment form from the Pay run, already filled in
   const payFromRun = (row, month, year) => {
     setForm({
@@ -197,6 +223,9 @@ export default function Payments() {
       year,
       reference: `${MONTHS[month]} ${year} pay`,
       chargeIds: row.outstandingCharges.map((c) => c.id),
+      allocationIds: row.isExternal
+        ? []
+        : routesFor(row.staffId, month, year).map((a) => a.id),
       fromRun: true, // the person is fixed — chosen in the Pay run
     });
     setAmountTouched(false);
@@ -367,8 +396,20 @@ export default function Payments() {
       <>
         {p.allocationIds?.length > 0 && (
           <p className="text-xs text-blue-600 dark:text-blue-400 mt-0.5">
-            Settles {p.allocationIds.length} route
-            {p.allocationIds.length > 1 ? "s" : ""}
+            {(() => {
+              const nums = p.allocationIds
+                .map((id) => allocations.find((a) => a.id === id))
+                .filter(Boolean)
+                .map((a) => cleanNum(a.routeNumber));
+              // Routes whose allocation was since deleted still count
+              const gone = p.allocationIds.length - nums.length;
+              return `Covers route${p.allocationIds.length > 1 ? "s" : ""} ${[
+                ...nums,
+                gone > 0 && `${gone} removed`,
+              ]
+                .filter(Boolean)
+                .join(", ")}`;
+            })()}
           </p>
         )}
         {ded.length > 0 && (
@@ -762,13 +803,13 @@ export default function Payments() {
                     if (!editing) setAmountTouched(false);
                     setForm((p) =>
                       withAmount(
-                        {
+                        withRoutes({
                           ...p,
                           staffId,
                           chargeIds: editing
                             ? p.chargeIds
                             : dueChargeIds(staffId, "", false, p.month, p.year),
-                        },
+                        }),
                         true,
                       ),
                     );
@@ -866,7 +907,7 @@ export default function Payments() {
                     const value = e.target.value;
                     if (!editing) setAmountTouched(false);
                     setForm((p) => {
-                      const next = { ...p, month: value };
+                      const next = withRoutes({ ...p, month: value });
                       if (!editing)
                         next.chargeIds = dueChargeIds(
                           p.staffId,
@@ -894,7 +935,7 @@ export default function Payments() {
                     const value = e.target.value;
                     if (!editing) setAmountTouched(false);
                     setForm((p) => {
-                      const next = { ...p, year: value };
+                      const next = withRoutes({ ...p, year: value });
                       if (!editing)
                         next.chargeIds = dueChargeIds(
                           p.staffId,
@@ -1087,20 +1128,9 @@ export default function Payments() {
 
             {/* Link to allocations */}
             {(() => {
-              const staffAllocs = allocations.filter(
-                (a) =>
-                  (a.regularStaffId === form.staffId ||
-                    a.tempStaffId === form.staffId ||
-                    (a.coverEntries || []).some(
-                      (c) => c.staffId === form.staffId,
-                    ) ||
-                    a.paStaffId === form.staffId ||
-                    (a.additiveEntries || []).some(
-                      (e) => e.staffId === form.staffId,
-                    )) &&
-                  a.month === Number(form.month) &&
-                  a.year === Number(form.year),
-              );
+              const staffAllocs = form.isExternal
+                ? []
+                : routesFor(form.staffId, form.month, form.year);
               if (staffAllocs.length === 0) return null;
               const totalSelected = staffAllocs
                 .filter((a) => (form.allocationIds || []).includes(a.id))
@@ -1110,8 +1140,8 @@ export default function Payments() {
                 );
               return (
                 <FormField
-                  label="Settles allocations"
-                  hint="Tick which routes this payment covers"
+                  label="Routes this payment covers"
+                  hint="Ticked for you — untick any it doesn't cover. A note only: balances go by person and month."
                 >
                   <div className="space-y-2 mt-1">
                     {staffAllocs.map((a) => {
