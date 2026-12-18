@@ -259,6 +259,11 @@ export default function Attendance() {
     return "ran";
   };
 
+  // Name in a cell: the staff member's short name, else their first name
+  const cellName = (id, name) => {
+    const s = id ? staff.find((x) => x.id === id) : null;
+    return s?.shortName?.trim() || (s?.name || name || "").split(" ")[0];
+  };
   const getCellLabel = (att, route) => {
     if (!att) return "";
     if (att.status === "no_run") {
@@ -271,18 +276,17 @@ export default function Attendance() {
     }
     if (att.status === "half_day") return "½";
     if (att.isSplitRun) {
-      const am = att.amDriverName?.split(" ")[0] || "?";
+      const am = cellName(att.amDriverId, att.amDriverName) || "?";
       const pm =
-        att.pmDriverName?.split(" ")[0] ||
-        att.amDriverName?.split(" ")[0] ||
+        cellName(att.pmDriverId, att.pmDriverName) ||
+        cellName(att.amDriverId, att.amDriverName) ||
         "?";
       return `${am}/${pm}`;
     }
     if (att.isExternalDriver)
       return `EXT:${att.externalDriverName?.split(" ")[0] || "?"}`;
-    if (att.isCoverDriver) return att.driverName?.split(" ")[0] || "~";
-    const driver = staff.find((s) => s.id === att.driverId);
-    return driver?.name?.split(" ")[0] || "✓";
+    if (att.isCoverDriver) return cellName(att.driverId, att.driverName) || "~";
+    return cellName(att.driverId, "") || "✓";
   };
 
   // ── Different PM staff (route.splitStaff): every run day is a split day ──
@@ -350,7 +354,8 @@ export default function Attendance() {
         (a) =>
           a.routeId === route.id &&
           a.date < date &&
-          numOrNull(a.payRates?.[key]) != null &&
+          // a £0 isn't a price to copy forward
+          numOrNull(a.payRates?.[key]) > 0 &&
           whoFor(a, key) === who &&
           rateOn(route, a.date, role) === rateNow,
       )
@@ -370,11 +375,12 @@ export default function Attendance() {
       amPa: legRateOn(r, f.date, "pa", "am"),
       pmPa: legRateOn(r, f.date, "pa", "pm"),
     };
-    const dayDays = f.status === "half_day" ? 0.5 : Number(f.daysValue ?? 1);
+    // Days from the status, as saving works it out — not the day's old
+    // value (a day that was "No run" still holds 0 until it's saved)
+    const dayDays = f.status === "half_day" ? 0.5 : 1;
     const def = {
       driver: (r.splitStaff ? leg.amDriver + leg.pmDriver : dRate) * dayDays,
-      pa:
-        (r.splitStaff ? leg.amPa + leg.pmPa : pRate) * Number(f.daysValue ?? 1),
+      pa: (r.splitStaff ? leg.amPa + leg.pmPa : pRate) * dayDays,
       ...leg,
     };
     const pmDrv = r.splitStaff
@@ -403,12 +409,14 @@ export default function Attendance() {
       .map(([key, label, regId]) => {
         const who = whoFor(f, key);
         if (!who || who === "x:" || who === regId) return null;
+        const last = lastPrice(r, key, who, f.date);
         return {
           key,
           label,
           who,
           name: nameFor(f, key),
-          suggested: lastPrice(r, key, who, f.date) ?? r2(def[key]),
+          suggested: last ?? r2(def[key]),
+          from: last != null ? "their last price" : "route rate",
         };
       })
       .filter(Boolean);
@@ -1618,7 +1626,7 @@ export default function Attendance() {
               onChange={(e) => setMonth(Number(e.target.value))}
             > */}
             <select
-              className="input flex-1 sm:flex-none sm:w-36"
+              className="input flex-1 min-w-[8.5rem] sm:flex-none sm:w-36"
               value={month}
               onChange={(e) => {
                 const val = Number(e.target.value);
@@ -3013,7 +3021,7 @@ export default function Attendance() {
                       Pay for this day
                       <span className="font-normal text-amber-700/80 dark:text-amber-400/80">
                         {" "}
-                        — suggested from their last price on this route
+                        — their last price on this route, else the route rate
                       </span>
                     </p>
                     <FormGrid cols={2}>
@@ -3021,7 +3029,7 @@ export default function Attendance() {
                         <FormField
                           key={it.key}
                           label={`${it.label} (£)`}
-                          hint={it.name || "—"}
+                          hint={`${it.name || "—"} · ${it.from}`}
                         >
                           <input
                             className="input"
@@ -3456,7 +3464,7 @@ export default function Attendance() {
                 Clipboard:{" "}
                 {clipboard.isExternalDriver
                   ? clipboard.externalDriverName
-                  : clipboard.driverName?.split(" ")[0]}{" "}
+                  : cellName(clipboard.driverId, clipboard.driverName)}{" "}
                 — {clipboard.status}
               </div>
             )}

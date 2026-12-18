@@ -700,7 +700,7 @@ export default function Reports() {
               <tbody className={divRow}>
                 {routeReport.map((r) => (
                   <tr key={r.id} className="tr">
-                    <td className="td">
+                    <td className="td min-w-[9rem]">
                       <p className="font-semibold text-gray-900 dark:text-gray-100">
                         Route {cleanNum(r.number)}
                       </p>
@@ -801,7 +801,7 @@ export default function Reports() {
                       .reduce((s, d) => s + d.profit, 0);
                     return (
                       <tr key={r.id} className="tr">
-                        <td className="td">
+                        <td className="td min-w-[9rem]">
                           <p className="font-semibold text-gray-900 dark:text-gray-100">
                             Route {cleanNum(r.number)}
                           </p>

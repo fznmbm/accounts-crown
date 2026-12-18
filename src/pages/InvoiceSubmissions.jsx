@@ -790,7 +790,7 @@ export default function InvoiceSubmissions() {
                         onClick={() => setViewing(sub)}
                         className={`card p-4 cursor-pointer hover:shadow-md transition-all ${isSelected ? "ring-2 ring-blue-500" : ""}`}
                       >
-                        <div className="flex items-center justify-between gap-4">
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4">
                           <div className="flex items-center gap-3 min-w-0">
                             <div className="w-9 h-9 rounded-full bg-blue-100 dark:bg-blue-900/30 flex items-center justify-center text-sm font-bold text-blue-700 dark:text-blue-400 flex-shrink-0">
                               {sub.staffName?.[0] || "?"}
@@ -813,14 +813,14 @@ export default function InvoiceSubmissions() {
                               </p>
                             </div>
                           </div>
-                          <div className="flex items-center gap-3 flex-shrink-0">
+                          <div className="flex flex-wrap items-center gap-2 sm:gap-3 sm:flex-shrink-0 sm:justify-end">
                             {checks[sub.id] &&
                               (checks[sub.id].matches ? (
-                                <span className="chip-green text-xs">
+                                <span className="chip-green text-xs whitespace-nowrap">
                                   ✓ Matches
                                 </span>
                               ) : (
-                                <span className="chip-amber text-xs">
+                                <span className="chip-amber text-xs whitespace-nowrap">
                                   ⚠ {checks[sub.id].rows.length} difference
                                   {checks[sub.id].rows.length !== 1 ? "s" : ""}
                                   {checks[sub.id].diff
@@ -1136,9 +1136,10 @@ export default function InvoiceSubmissions() {
                               </p>
                             )}
                             {viewing.status === "submitted" && (
-                              <div className="flex gap-2 items-center">
-                                <input
-                                  className="input text-xs py-1 flex-1 min-w-0"
+                              <div className="flex gap-2 items-start">
+                                <textarea
+                                  rows={2}
+                                  className="input text-xs py-1 flex-1 min-w-0 resize-y"
                                   value={reviewReasons[r.date] ?? r.reason}
                                   onChange={(e) =>
                                     setReviewReasons((p) => ({

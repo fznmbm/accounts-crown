@@ -339,7 +339,7 @@ export default function HolidayCalendar() {
         actions={
           <div className="flex flex-wrap gap-2">
             <select
-              className="input flex-1 sm:flex-none sm:w-36"
+              className="input flex-1 min-w-[8.5rem] sm:flex-none sm:w-36"
               value={month}
               onChange={(e) => {
                 const v = Number(e.target.value);

@@ -1383,7 +1383,7 @@ export default function Invoices() {
               onChange={(e) => setSearch(e.target.value)}
             />
             <select
-              className="input flex-1 sm:flex-none sm:w-32"
+              className="input flex-1 min-w-[8.5rem] sm:flex-none sm:w-32"
               value={statusF}
               onChange={(e) => setStatusF(e.target.value)}
             >
@@ -1395,7 +1395,7 @@ export default function Invoices() {
               ))}
             </select>
             <select
-              className="input flex-1 sm:flex-none sm:w-36"
+              className="input flex-1 min-w-[8.5rem] sm:flex-none sm:w-36"
               value={monthF}
               onChange={(e) => setMonthF(e.target.value)}
             >
@@ -1407,7 +1407,7 @@ export default function Invoices() {
               ))}
             </select>
             <select
-              className="input w-28"
+              className="input flex-1 min-w-[7rem] sm:flex-none sm:w-28"
               value={yearF}
               onChange={(e) => {
                 setYearF(e.target.value);

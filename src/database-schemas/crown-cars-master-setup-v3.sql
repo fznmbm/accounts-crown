@@ -1842,3 +1842,94 @@ $$;
 grant execute on function public.portal_get_submission(text, int, int) to anon, authenticated;
 
 notify pgrst, 'reload schema';
+
+
+
+-- ============================================================
+-- 30. UPDATE 2026-12-17 — Office-recorded claims have no portal link
+-- "Received another way" (status 'office_recorded') saves token_id null.
+-- Older databases have token_id NOT NULL, so that save failed (23502).
+-- Run on every live database (safe to run again).
+-- ============================================================
+alter table public.staff_invoice_submissions
+  alter column token_id drop not null;
+-- External / one-off cover people aren't in Staff, so staff_id is empty too
+alter table public.staff_invoice_submissions
+  alter column staff_id drop not null;
+
+notify pgrst, 'reload schema';
+
+-- Check: columns that still refuse empty values. Fine to see id,
+-- updated_at (has a default) and, on older databases, user_id, staff_name,
+-- month, year — the app always fills those. Not token_id or staff_id.
+select column_name from information_schema.columns
+ where table_schema = 'public'
+   and table_name = 'staff_invoice_submissions'
+   and is_nullable = 'NO';
+
+   -- ============================================================
+-- 31. UPDATE 2026-12-17 — Same required columns on every database
+-- Crown Cars requires these columns; the master didn't. This makes every
+-- database the same. (The licences table — SaaS customer licences — is in
+-- Crown Cars only and is not touched.) The app always fills
+-- them. A column that already has empty values is skipped and listed —
+-- fix those rows, then run this again. Safe to run again.
+-- ============================================================
+
+
+   do $$
+declare
+  c record;
+  n bigint;
+begin
+  for c in
+    select * from (values
+      ('staff_invoice_submissions', 'user_id'),
+      ('staff_invoice_submissions', 'staff_name'),
+      ('staff_invoice_submissions', 'month'),
+      ('staff_invoice_submissions', 'year'),
+      ('staff_portal_tokens',       'user_id'),
+      ('staff_portal_tokens',       'staff_id'),
+      ('staff_portal_tokens',       'staff_name'),
+      ('staff_portal_tokens',       'token'),
+      ('staff_licences',            'user_id'),
+      ('staff_licences',            'staff_id'),
+      ('staff_licences',            'authority'),
+      ('staff_training',            'user_id'),
+      ('staff_training',            'staff_id'),
+      ('staff_training',            'training_type'),
+      ('staff_training',            'completed_date'),
+      ('staff_training',            'expiry_date'),
+      ('staff_applications',        'target_user_id'),
+      ('staff_applications',        'full_name'),
+      ('staff_applications',        'position_type'),
+      ('workspace_members',         'member_user_id')
+    ) as v(t, col)
+  loop
+    execute format('select count(*) from public.%I where %I is null', c.t, c.col)
+      into n;
+    if n > 0 then
+      raise notice 'SKIPPED %.% — % row(s) are empty', c.t, c.col, n;
+    else
+      execute format('alter table public.%I alter column %I set not null',
+                     c.t, c.col);
+    end if;
+  end loop;
+end $$;
+
+notify pgrst, 'reload schema';
+
+
+
+
+
+
+-- Check: run the required-columns list on each database and compare.
+-- They should now match (Crown Cars may also list its own licences table).
+select table_name, column_name
+from information_schema.columns
+where table_schema = 'public'
+  and is_nullable = 'NO'
+  and column_default is null
+  and column_name not in ('id')
+order by table_name, column_name;
