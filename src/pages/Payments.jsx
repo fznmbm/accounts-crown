@@ -197,6 +197,7 @@ export default function Payments() {
       year,
       reference: `${MONTHS[month]} ${year} pay`,
       chargeIds: row.outstandingCharges.map((c) => c.id),
+      fromRun: true, // the person is fixed — chosen in the Pay run
     });
     setAmountTouched(false);
     setEditing(null);
@@ -712,7 +713,19 @@ export default function Payments() {
               );
             })()}
             <FormField label="Staff member *">
-              {form.isExternal ? (
+              {form.fromRun ? (
+                // Chosen in the Pay run: the person can't change here, so the
+                // amount and deductions worked out for them stay right
+                <p className="input bg-gray-50 dark:bg-gray-800/60 cursor-default">
+                  {form.isExternal
+                    ? form.externalName
+                    : staff.find((s) => s.id === form.staffId)?.name}
+                  <span className="text-xs text-gray-400">
+                    {" "}
+                    · from the pay run{form.isExternal ? " (external)" : ""}
+                  </span>
+                </p>
+              ) : form.isExternal ? (
                 <input
                   className="input"
                   value={form.externalName}
@@ -770,25 +783,48 @@ export default function Payments() {
                 </select>
               )}
             </FormField>
-            <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400 cursor-pointer -mt-2">
-              <input
-                type="checkbox"
-                checked={form.isExternal}
-                onChange={(e) => {
-                  if (!editing) setAmountTouched(false);
-                  setForm((p) => ({
-                    ...p,
-                    isExternal: e.target.checked,
-                    staffId: "",
-                    externalName: "",
-                    chargeIds: editing ? p.chargeIds : [],
-                    amount: editing ? p.amount : "",
-                  }));
-                }}
-                className="w-3.5 h-3.5 rounded"
-              />
-              External / one-off payment (driver not in staff list)
-            </label>
+            {!form.fromRun && (
+              <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400 cursor-pointer -mt-2">
+                <input
+                  type="checkbox"
+                  checked={form.isExternal}
+                  onChange={async (e) => {
+                    const checked = e.target.checked;
+                    // Switching clears the person (and, for a new payment,
+                    // the amount and deductions) — ask if any are filled in
+                    const filled =
+                      form.staffId ||
+                      form.externalName.trim() ||
+                      (!editing && form.amount);
+                    if (
+                      filled &&
+                      !(await showConfirm({
+                        title: checked
+                          ? "Pay someone not on the staff list?"
+                          : "Pay someone on the staff list?",
+                        message: editing
+                          ? "This clears the person you've chosen."
+                          : "This clears the person, amount and any deductions you've filled in.",
+                        type: "warning",
+                        confirmLabel: "Continue",
+                      }))
+                    )
+                      return;
+                    if (!editing) setAmountTouched(false);
+                    setForm((p) => ({
+                      ...p,
+                      isExternal: checked,
+                      staffId: "",
+                      externalName: "",
+                      chargeIds: editing ? p.chargeIds : [],
+                      amount: editing ? p.amount : "",
+                    }));
+                  }}
+                  className="w-3.5 h-3.5 rounded"
+                />
+                External / one-off payment (driver not in staff list)
+              </label>
+            )}
             <FormGrid cols={2}>
               <FormField label="Amount (£) *">
                 <input
