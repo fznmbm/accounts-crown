@@ -27,6 +27,28 @@ export const withChecked = (notes, days, reason) => {
   return `[days ok: ${days}] ${reason}${rest ? `\n${rest}` : ""}`;
 };
 
+// ── "Days are right" for a multi-line invoice ───────────────────────────────
+// An invoice whose days × unit price isn't the net, with no lines saved (it
+// was imported before lines were read), is listed for checking. Confirming
+// the days without the PDF writes a marker with the figures confirmed:
+// "[lines ok: 22|94.35|2737.35] PA line" — it's listed again if any change.
+const LINES_RE = /\[lines ok: ([^\]]+)\]/;
+const LINES_LINE = /^\[lines ok: [^\]]+\][^\n]*\n?/m;
+const linesKey = (inv) =>
+  [inv.daysWorked, inv.unitPrice, inv.netTotal]
+    .map((n) => Number(n) || 0)
+    .join("|");
+
+/** True when this invoice's days were confirmed, and nothing's changed since */
+export const linesChecked = (inv) =>
+  (inv.notes || "").match(LINES_RE)?.[1] === linesKey(inv);
+
+/** The invoice's notes with "days are right" recorded */
+export const withLinesChecked = (inv, reason) => {
+  const rest = (inv.notes || "").replace(LINES_LINE, "").trim();
+  return `[lines ok: ${linesKey(inv)}] ${reason}${rest ? `\n${rest}` : ""}`;
+};
+
 /**
  * Live invoices whose days differ from attendance.
  * Returns [{ invoice, route, invoiced, recorded }] — invoiced = all live

@@ -26,7 +26,12 @@ import {
 // invoiceGenerator (HTML popup) removed — ZIP generation uses invoicePDFBlob exclusively
 //import { generateInvoicePDF } from "../lib/invoiceGenerator";
 import { generateInvoicePDFBlob, buildLines } from "../lib/invoicePDFBlob";
-import { invoicesToRevise, withChecked } from "../lib/invoiceCheck";
+import {
+  invoicesToRevise,
+  withChecked,
+  linesChecked,
+  withLinesChecked,
+} from "../lib/invoiceCheck";
 import { preInvoiceCheck } from "../lib/preInvoiceCheck";
 import { generateCreditNotePDFBlob } from "../lib/invoicePDFBlob";
 import JSZip from "jszip";
@@ -1171,6 +1176,7 @@ export default function Invoices() {
                                   placeholder: `e.g. ${clientLabelOf(billingRecipients)} agreed to pay the inset day`,
                                   required: true,
                                 },
+                                type: "info",
                                 confirmLabel: "Mark as checked",
                               });
                               if (!reason) return;
@@ -1210,7 +1216,8 @@ export default function Invoices() {
                     !i.isRevised &&
                     i.type !== "credit_note" &&
                     !(i.lines?.length > 1) &&
-                    isMultiLine(i),
+                    isMultiLine(i) &&
+                    !linesChecked(i), // "Days are right" confirmed
                 );
                 if (!check.length) return null;
                 return (
@@ -1222,17 +1229,53 @@ export default function Invoices() {
                     <p className="text-xs text-amber-700 dark:text-amber-400 mt-0.5">
                       Days × unit price doesn&apos;t equal the net, so the
                       invoice has another line (PA, a price change…). Days
-                      should be all the days invoiced. Open each to check.
+                      should be all the days invoiced. Open each and read its
+                      lines from the PDF — or, without the PDF, confirm the days
+                      are right.
                     </p>
                     <div className="flex flex-wrap gap-2 mt-2">
                       {check.map((i) => (
-                        <button
+                        <span
                           key={i.id}
-                          className="text-xs bg-white dark:bg-gray-800 border border-amber-200 dark:border-amber-700 text-amber-700 dark:text-amber-400 px-2.5 py-1 rounded-full hover:bg-amber-50 dark:hover:bg-amber-900/20"
-                          onClick={() => openEdit(i)}
+                          className="inline-flex items-center text-xs bg-white dark:bg-gray-800 border border-amber-200 dark:border-amber-700 rounded-full overflow-hidden"
                         >
-                          #{i.invoiceNumber} · {i.daysWorked || 0} days
-                        </button>
+                          <button
+                            className="text-amber-700 dark:text-amber-400 pl-2.5 pr-2 py-1 hover:bg-amber-50 dark:hover:bg-amber-900/20"
+                            onClick={() => openEdit(i)}
+                          >
+                            #{i.invoiceNumber} · {i.daysWorked || 0} days
+                          </button>
+                          <button
+                            className="text-green-700 dark:text-green-400 border-l border-amber-200 dark:border-amber-700 px-2 py-1 hover:bg-green-50 dark:hover:bg-green-900/20"
+                            title="The days are right — stop listing it"
+                            onClick={async () => {
+                              const reason = await showConfirm({
+                                title: `Days are right on #${i.invoiceNumber}?`,
+                                message: `${i.daysWorked || 0} days × ${fmt(i.unitPrice)} isn't the ${fmt(i.netTotal)} net, so the invoice has another charge. Confirm ${i.daysWorked || 0} days is right and say what the other charge is. It's listed again if the days, unit price or net change.`,
+                                input: {
+                                  label: "The other charge",
+                                  placeholder: "e.g. PA line, mileage extra",
+                                  required: true,
+                                },
+                                type: "info",
+                                confirmLabel: "Days are right",
+                              });
+                              if (!reason) return;
+                              await setInvoices(
+                                invoices.map((x) =>
+                                  x.id === i.id
+                                    ? {
+                                        ...x,
+                                        notes: withLinesChecked(x, reason),
+                                      }
+                                    : x,
+                                ),
+                              );
+                            }}
+                          >
+                            ✓ Days right
+                          </button>
+                        </span>
                       ))}
                     </div>
                   </div>
