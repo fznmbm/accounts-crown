@@ -9,6 +9,7 @@ import {
   liveInvoiceFor,
   routeForNumber,
 } from "../lib/utils";
+import { paymentsFor } from "../lib/remittances";
 
 // Check (or enter) a remittance before it's saved. Used for a PDF that's been
 // read — every line can be corrected — and for one entered by hand, when the
@@ -23,6 +24,7 @@ export default function RemittanceEditor({
   initial, // { paymentNumber, paymentDate, total, items, fileName, source }
   invoices,
   routes,
+  remittances = [], // saved ones — to show what's already been paid
   clientLabel,
   onCancel,
   onSave,
@@ -128,14 +130,37 @@ export default function RemittanceEditor({
       };
     const owed = owedOn(inv);
     const amt = r2(l.amount);
+    // What's been paid on it already, and by which remittance
+    const before = paymentsFor(inv, remittances, invoices);
+    const paidBefore = r2(inv.paidAmount);
+    const refs = before
+      .map(
+        (p) =>
+          `${p.rem.paymentNumber ? `#${p.rem.paymentNumber}` : "no ref"}, ${fmtD(p.rem.paymentDate)}`,
+      )
+      .join("; ");
+    if (owed <= 0.005)
+      return {
+        tone: "amber",
+        text: `⚠ ${routeLabel(inv)} · already paid in full${refs ? ` — remittance ${refs}` : ""}`,
+      };
+    const history =
+      paidBefore > 0
+        ? ` · already ${fmt(paidBefore)} paid${refs ? ` (remittance ${refs})` : ""}`
+        : "";
     if (amt > owed + 0.02)
       return {
         tone: "amber",
-        text: `✓ ${routeLabel(inv)} · more than the ${fmt(owed)} still owed`,
+        text: `✓ ${routeLabel(inv)}${history} · more than the ${fmt(owed)} still owed`,
+      };
+    if (amt < owed - 0.02)
+      return {
+        tone: "green",
+        text: `✓ ${routeLabel(inv)}${history} · part payment (${fmt(owed)} owed)`,
       };
     return {
       tone: "green",
-      text: `✓ ${routeLabel(inv)}${amt < owed - 0.02 ? ` · part payment (${fmt(owed)} owed)` : ""}`,
+      text: `✓ ${routeLabel(inv)}${history}${paidBefore > 0 ? " — this pays the rest" : ""}`,
     };
   };
   const toneClass = {

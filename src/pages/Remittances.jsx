@@ -9,7 +9,11 @@ import { parseRemittancePDF } from "../lib/pdfParser";
 import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
 import { uid, fmt, fmtD, clientLabelOf } from "../lib/utils";
-import { applyRemittance, waitingLines } from "../lib/remittances";
+import {
+  applyRemittance,
+  waitingLines,
+  findSimilarRemittance,
+} from "../lib/remittances";
 import { remittancesPDFBlob, remittanceFileName } from "../lib/remittancePDF";
 
 export default function Remittances() {
@@ -56,7 +60,7 @@ export default function Remittances() {
   const confirmSave = async (checked) => {
     if (!preview) return;
     // Same payment number = the same remittance (a blank number never matches)
-    const duplicate =
+    let duplicate =
       checked.paymentNumber &&
       remittances.find((r) => r.paymentNumber === checked.paymentNumber);
     if (duplicate) {
@@ -68,6 +72,29 @@ export default function Remittances() {
         confirmLabel: "Replace it",
       });
       if (!confirmed) return;
+    } else {
+      // A different (or no) number but the same contents — saved twice would
+      // count the money twice
+      const similar = findSimilarRemittance(checked, remittances);
+      if (similar) {
+        const r = similar.rem;
+        const replace = await showConfirm({
+          title: "This looks like a remittance you've already saved",
+          message: `${r.paymentNumber ? `#${r.paymentNumber}` : "No ref"}, paid ${fmtD(r.paymentDate)}, ${fmt(r.total)} — ${similar.why}. Replace it with this one?`,
+          type: "warning",
+          confirmLabel: "Replace it",
+        });
+        if (replace) duplicate = r;
+        else {
+          const separate = await showConfirm({
+            title: "Save it as a separate payment?",
+            message: `Only if ${clientLabel} really paid these invoices twice — the money would be counted again.`,
+            type: "warning",
+            confirmLabel: "Save as separate",
+          });
+          if (!separate) return;
+        }
+      }
     }
     const rem = {
       id: uid(),
@@ -253,6 +280,7 @@ export default function Remittances() {
             {parseErr && <div className="alert-warn text-sm">{parseErr}</div>}
             <RemittanceEditor
               initial={preview}
+              remittances={remittances}
               invoices={invoices}
               routes={routes}
               clientLabel={clientLabel}

@@ -91,3 +91,46 @@ export function withWaitingPayments(fresh, existing, remittances) {
   });
   return { invoices: out, applied };
 }
+
+/**
+ * What's already been paid on an invoice, remittance by remittance:
+ * [{ rem, amount }] — lines naming it (or a replaced number it took over).
+ */
+export const paymentsFor = (invoice, remittances, invoices) =>
+  (remittances || []).flatMap((rem) =>
+    (rem.items || [])
+      .filter(
+        (it) => liveInvoiceFor(invoices, it.invoiceNumber)?.id === invoice.id,
+      )
+      .map((it) => ({ rem, amount: Number(it.amount) || 0 })),
+  );
+
+// A remittance's lines as "invoice=amount", in order — to compare two
+const lineSet = (rem) =>
+  (rem.items || [])
+    .map((it) => `${invoiceKey(it.invoiceNumber)}=${r2(it.amount)}`)
+    .sort()
+    .join("|");
+
+/**
+ * A saved remittance that looks like this one — the same invoices with the
+ * same amounts, or the same total paid on the same day. Catches one saved
+ * twice when the payment number doesn't match (left blank, or entered by
+ * hand and then uploaded). Returns { rem, why } or null.
+ */
+export function findSimilarRemittance(checked, remittances) {
+  const lines = lineSet(checked);
+  for (const rem of remittances || []) {
+    if (lines && lineSet(rem) === lines)
+      return {
+        rem,
+        why: `same ${(rem.items || []).length} invoice${(rem.items || []).length === 1 ? "" : "s"} with the same amounts`,
+      };
+    if (
+      rem.paymentDate === checked.paymentDate &&
+      Math.abs((Number(rem.total) || 0) - (Number(checked.total) || 0)) < 0.01
+    )
+      return { rem, why: "same total paid on the same day" };
+  }
+  return null;
+}
