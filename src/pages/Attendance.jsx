@@ -1033,6 +1033,20 @@ export default function Attendance() {
     setShowBulkAssign(false);
   };
 
+  // A copied day's pay prices go with it only where they still fit: the same
+  // route, and the same rate in force on the new day (not across a rate band
+  // or onto another route) — otherwise the route rate applies there
+  const pastedPay = (src, route, date) => {
+    if (!src.payRates || src.routeId !== route.id) return null;
+    const keep = Object.fromEntries(
+      Object.entries(src.payRates).filter(([k]) => {
+        const role = /pa/i.test(k) ? "pa" : "driver";
+        return rateOn(route, src.date, role) === rateOn(route, date, role);
+      }),
+    );
+    return Object.keys(keep).length ? keep : null;
+  };
+
   const pasteRecord = (date, route, sourceAtt) => {
     if (!sourceAtt) return;
     const primaryDriver = staff.find((s) => s.id === route.primaryDriverId);
@@ -1071,6 +1085,7 @@ export default function Attendance() {
       isCoverPA: sourceAtt.isCoverPA,
       noRunReason: sourceAtt.noRunReason,
       notes: sourceAtt.notes,
+      payRates: pastedPay(sourceAtt, route, dateKey(date)),
       childrenAttendance:
         existing?.childrenAttendance ||
         routePupils.map((p) => ({
@@ -3431,6 +3446,11 @@ export default function Attendance() {
                           isCoverPA: clipboard.isCoverPA,
                           noRunReason: clipboard.noRunReason,
                           notes: clipboard.notes,
+                          payRates: pastedPay(
+                            clipboard,
+                            contextMenu.route,
+                            dateKey(d),
+                          ),
                           childrenAttendance:
                             existing?.childrenAttendance ||
                             routePupils.map((p) => ({
