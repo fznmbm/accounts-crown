@@ -4,8 +4,20 @@ import { useApp } from "../context/AppContext";
 import { useAuth } from "../context/AuthContext";
 import { supabase } from "../lib/supabase";
 import Modal, { FormField, FormGrid, ModalFooter } from "./Modal";
-import { MONTHS, MONTHS_SHORT, fmt, fmtD, uid, cleanNum } from "../lib/utils";
-import { getInvoiceGaps, HOLD_REASONS } from "../lib/invoiceGaps";
+import {
+  MONTHS,
+  MONTHS_SHORT,
+  fmt,
+  fmtD,
+  uid,
+  cleanNum,
+  clientLabelOf,
+} from "../lib/utils";
+import {
+  getInvoiceGaps,
+  HOLD_REASONS,
+  holdReasonLabel,
+} from "../lib/invoiceGaps";
 
 // What each box looks like
 const CELL = {
@@ -61,7 +73,9 @@ export default function InvoiceGrid({
     invoiceHolds,
     setInvoiceHolds,
     poHistory,
+    billingRecipients,
   } = useApp();
+  const client = clientLabelOf(billingRecipients);
   const { user, effectiveUserId } = useAuth();
   const [onlyAction, setOnlyAction] = useState(
     () => localStorage.getItem("gaps_only_action") === "1",
@@ -168,7 +182,7 @@ export default function InvoiceGrid({
           ? `${where} hold updated`
           : `${where} put on hold`,
       changes: {
-        Reason: HOLD_REASONS[rec.reason] || rec.reason,
+        Reason: holdReasonLabel(rec.reason, client),
         ...(rec.chaser && { Chasing: rec.chaser }),
         ...(rec.expectedDate && { "Expected by": rec.expectedDate }),
         ...(rec.dayRate !== "" &&
@@ -400,7 +414,7 @@ export default function InvoiceGrid({
               {cell.hold && (
                 <div className="rounded-lg bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800 p-3 text-sm space-y-1">
                   <p className="font-medium text-purple-800 dark:text-purple-300">
-                    {HOLD_REASONS[cell.hold.reason] || cell.hold.reason}
+                    {holdReasonLabel(cell.hold.reason, client)}
                   </p>
                   {(() => {
                     // Waiting on a PO, and one has been added since?
@@ -459,9 +473,9 @@ export default function InvoiceGrid({
                     setHoldForm((f) => ({ ...f, reason: e.target.value }))
                   }
                 >
-                  {Object.entries(HOLD_REASONS).map(([v, l]) => (
+                  {Object.keys(HOLD_REASONS).map((v) => (
                     <option key={v} value={v}>
-                      {l}
+                      {holdReasonLabel(v, client)}
                     </option>
                   ))}
                 </select>

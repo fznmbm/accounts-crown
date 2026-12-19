@@ -58,6 +58,9 @@ export default function AccountantPack() {
     monthCloses: app.monthCloses,
     householdBills: app.householdBills,
     mileageTrips: app.mileageTrips,
+    // for the remittance records: route names and who paid
+    routes: app.routes,
+    billingRecipients: app.billingRecipients,
   };
   const g = useMemo(
     () => (period ? gatherPack(period, data) : null),

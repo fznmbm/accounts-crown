@@ -2867,7 +2867,8 @@ export default function Invoices() {
                   <span>
                     Keep{" "}
                     <span className="font-mono">#{revising.invoiceNumber}</span>{" "}
-                    — resend to WSCC with the same number
+                    — resend to {clientLabelOf(billingRecipients)} with the same
+                    number
                   </span>
                 </label>
                 <label className="flex items-start gap-2">

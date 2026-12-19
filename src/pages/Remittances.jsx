@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
 import { uid, fmt, fmtD, clientLabelOf } from "../lib/utils";
 import { applyRemittance, waitingLines } from "../lib/remittances";
+import { remittancesPDFBlob, remittanceFileName } from "../lib/remittancePDF";
 
 export default function Remittances() {
   const {
@@ -19,6 +20,7 @@ export default function Remittances() {
     setInvoices,
     billingRecipients,
     routes = [],
+    settings = {},
   } = useApp();
   const clientLabel = clientLabelOf(billingRecipients);
   const [parsing, setParsing] = useState(false);
@@ -109,6 +111,23 @@ export default function Remittances() {
     if (affectedInvoices.length > 0)
       setInvoices(applyRemittance(invoices, rem, -1));
     toast.success("Remittance deleted.");
+  };
+
+  // The app's record of a remittance, as a PDF — e.g. for the accountant
+  const downloadPDF = (rem) => {
+    const blob = remittancesPDFBlob([rem], {
+      invoices,
+      routes,
+      settings,
+      client: clientLabel,
+    });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = remittanceFileName(rem);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
 
   const sorted = [...remittances].sort((a, b) => b.createdAt - a.createdAt);
@@ -329,7 +348,17 @@ export default function Remittances() {
                     <td className="td-r font-semibold text-green-700 dark:text-green-400">
                       {fmt(r.total)}
                     </td>
-                    <td className="td" onClick={(e) => e.stopPropagation()}>
+                    <td
+                      className="td whitespace-nowrap"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        className="btn-ghost text-blue-600 dark:text-blue-400"
+                        title="Download the remittance record as a PDF"
+                        onClick={() => downloadPDF(r)}
+                      >
+                        PDF
+                      </button>
                       <button
                         className="btn-ghost text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
                         onClick={() => del(r.id)}
@@ -398,6 +427,9 @@ export default function Remittances() {
           <ModalFooter>
             <button className="btn-secondary" onClick={() => setDetail(null)}>
               Close
+            </button>
+            <button className="btn-primary" onClick={() => downloadPDF(detail)}>
+              ↓ Download PDF
             </button>
           </ModalFooter>
         </Modal>

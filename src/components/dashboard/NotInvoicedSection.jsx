@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { getInvoiceGaps, HOLD_REASONS } from "../../lib/invoiceGaps";
+import { getInvoiceGaps, holdReasonLabel } from "../../lib/invoiceGaps";
 import { fmt, MONTHS_SHORT, cleanNum } from "../../lib/utils";
 
 // Months worked but not invoiced, and months on hold — last 12 months,
@@ -121,7 +121,7 @@ export default function NotInvoicedSection({ ctx }) {
                       >
                         ⏸ Route {cleanNum(c.route.number)} ·{" "}
                         {MONTHS_SHORT[c.month]} {String(c.year).slice(2)} ·{" "}
-                        {HOLD_REASONS[c.hold.reason] || c.hold.reason}
+                        {holdReasonLabel(c.hold.reason, ctx.clientLabel)}
                         <span className="font-semibold">{c.daysHeld}d</span>
                       </Link>
                     );

@@ -9,7 +9,16 @@ import JSZip from "jszip";
 import jsPDF from "jspdf";
 import { accountsSettings, financialYear, recentVatPeriods } from "./accounts";
 import { getMonthMoney } from "./money";
-import { getAllocTotalCost, MONTHS, MONTHS_SHORT } from "./utils";
+import {
+  getAllocTotalCost,
+  MONTHS,
+  MONTHS_SHORT,
+  liveInvoiceFor,
+  clientLabelOf,
+  routeForNumber,
+  cleanNum,
+} from "./utils";
+import { remittancesPDFBlob } from "./remittancePDF";
 import {
   monthCosts,
   runNet,
@@ -407,22 +416,54 @@ export async function buildAccountantPack(
       ]),
     ]),
   );
+  // Each remittance line with the route and work month it paid for
+  const paidFor = (number) => {
+    const i = liveInvoiceFor(data.invoices || [], number);
+    if (!i) return ["Invoice not in the app yet", ""];
+    const name =
+      routeForNumber(data.routes || [], i.routeNumber)?.name ||
+      i.routeName ||
+      "";
+    return [
+      `${cleanNum(i.routeNumber)}${name ? ` ${name}` : ""}`,
+      `${MONTHS_SHORT[i.month]} ${i.year}`,
+    ];
+  };
   zip.file(
     "sales/money-received.csv",
     csv([
-      ["Date received", "Remittance", "Invoice", "Amount"],
+      [
+        "Date received",
+        "Remittance",
+        "Invoice",
+        "Route",
+        "Work month",
+        "Amount",
+      ],
       ...rems.flatMap((r) =>
         (r.items || []).length
           ? r.items.map((it) => [
               r.paymentDate,
               r.paymentNumber,
               it.invoiceNumber,
+              ...paidFor(it.invoiceNumber),
               n2(it.amount),
             ])
-          : [[r.paymentDate, r.paymentNumber, "", n2(r.total)]],
+          : [[r.paymentDate, r.paymentNumber, "", "", "", n2(r.total)]],
       ),
     ]),
   );
+  // Remittance records: one page per remittance received in the period
+  if (rems.length)
+    zip.file(
+      "sales/remittances.pdf",
+      remittancesPDFBlob(rems, {
+        invoices: data.invoices || [],
+        routes: data.routes || [],
+        settings: settings || {},
+        client: clientLabelOf(data.billingRecipients),
+      }),
+    );
 
   // ── staff ──
   zip.file(
@@ -760,7 +801,7 @@ function summaryPdf(g, company, failed) {
   line("What's in the pack", null, true);
   const c = g.counts;
   [
-    `sales/ — ${c.invoices} invoices and credit notes, ${c.remittances} remittances`,
+    `sales/ — ${c.invoices} invoices and credit notes, ${c.remittances} remittances (remittances.pdf: a record of each)`,
     `staff/ — ${c.allocations} route allocations, ${c.staffPayments} payments`,
     `expenses/ — ${c.expenses} expenses, ${c.receipts} receipts`,
     `payroll-hmrc/ — ${c.payroll} payroll months, ${c.hmrc} HMRC payments`,

@@ -18,9 +18,13 @@ export const HOLD_REASONS = {
   no_po: "No PO yet",
   po_expired: "PO expired / awaiting renewal",
   rate_change: "Rate change awaiting confirmation",
-  wscc_query: "Query with WSCC",
+  wscc_query: "Query with {client}", // key kept — it's saved on holds
   other: "Other",
 };
+
+/** A hold reason's label, with the client's name, e.g. "Query with WSCC" */
+export const holdReasonLabel = (reason, client = "the client") =>
+  (HOLD_REASONS[reason] || reason || "").replace("{client}", client);
 
 // The last `count` complete months, oldest first: [{ month, year }]
 export const lastMonths = (count = 12, now = new Date()) => {
