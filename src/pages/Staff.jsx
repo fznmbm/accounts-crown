@@ -113,13 +113,16 @@ export default function Staff() {
   };
 
   const save = async () => {
-    if (!form.name) {
+    if (!form.name?.trim()) {
       toast.error("Please fill in: Full name");
       return;
     }
     const record = {
       id: editing?.id || uid(),
       ...form,
+      // no stray spaces before/after — names are matched on claims and lists
+      name: (form.name || "").trim(),
+      shortName: (form.shortName || "").trim(),
       createdAt: editing?.createdAt || Date.now(),
     };
     const saved = await setStaff(

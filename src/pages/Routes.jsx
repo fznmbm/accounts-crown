@@ -295,6 +295,7 @@ export default function Routes() {
       id: editing?.id || uid(),
       ...form,
       number: cleanNum(form.number),
+      name: (form.name || "").trim(), // no stray spaces before/after
       dailyRate: parseFloat(form.dailyRate) || 0,
       // Different PM staff: the day pay rates are AM + PM
       driverDailyRate:

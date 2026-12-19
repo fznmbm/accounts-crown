@@ -781,7 +781,9 @@ export default function Invoices() {
         month: Number(r.month),
         year: Number(r.year),
         routeNumber: r.routeNumber,
-        routeName: r.routeName,
+        // Name from the Routes list — the PDF's wording can wrap and be
+        // read as a fragment ("to")
+        routeName: findRoute(r.routeNumber)?.name || r.routeName,
         daysWorked: Number(r.daysWorked) || 0,
         unitPrice: Number(r.unitPrice) || 0,
         netTotal: Number(r.netTotal) || 0,
@@ -1296,7 +1298,7 @@ export default function Invoices() {
                               {r.routeNumber}
                             </span>{" "}
                             <span className="text-xs text-gray-400 dark:text-gray-500">
-                              {r.routeName}
+                              {match?.name || r.routeName}
                             </span>
                             {r.lines?.length > 1 && (
                               <div className="mt-1 space-y-0.5">

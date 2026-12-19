@@ -149,6 +149,13 @@ export const cleanNum = (n) =>
     .replace(/^route\s+/i, "")
     .trim();
 
+/** The route with this number ("3474", "Route 3474", "R3474" all match) */
+export const routeForNumber = (routes, num) => {
+  const key = (n) => cleanNum(n).replace(/^R/i, "").toLowerCase();
+  const k = key(num);
+  return k ? (routes || []).find((r) => key(r.number) === k) : undefined;
+};
+
 // ── Allocation cost helpers ──────────────────────────────────────────────────
 // Total cost of a single allocation across all staff
 export const getAllocTotalCost = (a) => {

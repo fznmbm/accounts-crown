@@ -7,7 +7,15 @@ import DropZone from "../components/DropZone";
 import { parseRemittancePDF } from "../lib/pdfParser";
 import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
-import { uid, fmt, fmtD, liveInvoiceFor, clientLabelOf } from "../lib/utils";
+import {
+  uid,
+  fmt,
+  fmtD,
+  liveInvoiceFor,
+  clientLabelOf,
+  cleanNum,
+  routeForNumber,
+} from "../lib/utils";
 
 // Matching (B-30): "INV-1407", "001407" and "1407" are the same invoice;
 // "1407-R1" and "CN-1407" are separate. A line naming a replaced invoice pays
@@ -57,6 +65,7 @@ export default function Remittances() {
     invoices,
     setInvoices,
     billingRecipients,
+    routes = [],
   } = useApp();
   const clientLabel = clientLabelOf(billingRecipients);
   const [parsing, setParsing] = useState(false);
@@ -221,11 +230,10 @@ export default function Remittances() {
                         <td className="td">
                           {inv ? (
                             <span className="chip-green">
-                              ✓{" "}
-                              {inv.routeName ||
-                                `Route ${String(inv.routeNumber || "")
-                                  .replace(/^route\s+/i, "")
-                                  .trim()}`}
+                              ✓ Route {cleanNum(inv.routeNumber)}
+                              {(routeForNumber(routes, inv.routeNumber)?.name ||
+                                inv.routeName) &&
+                                ` — ${routeForNumber(routes, inv.routeNumber)?.name || inv.routeName}`}
                             </span>
                           ) : (
                             <span className="chip-amber">
