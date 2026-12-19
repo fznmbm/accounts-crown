@@ -1,4 +1,5 @@
 import * as pdfjsLib from "pdfjs-dist";
+import { readRemittance } from "./remittanceReader";
 
 // Use CDN worker – reliable across Vite setups
 pdfjsLib.GlobalWorkerOptions.workerSrc =
@@ -122,56 +123,49 @@ export async function parseInvoicePDF(file) {
 }
 
 /**
- * Parse a WSCC remittance advice PDF.
+ * The text of a PDF as lines, as they look on the page: pieces of text at the
+ * same height are one line, read left to right. (extractText runs a page
+ * together, which is fine for invoices but loses which amount sits beside
+ * which invoice number on a remittance.)
  */
-export async function parseRemittancePDF(file) {
-  const txt = await extractText(file);
-
-  // Extract invoice number + amount pairs
-  const items = [];
-  // "1500 £…" or a revised "1500-R1 £…" (B-30)
-  const re = /\b(\d{4,5}(?:-?R\d+)?)\b\s+£([\d,]+\.\d{2})/g;
-  let m;
-  while ((m = re.exec(txt)) !== null) {
-    const n = m[1];
-    const a = parseFloat(m[2].replace(/,/g, ""));
-    if (parseInt(n) > 999 && parseInt(n) < 99999 && a > 0 && a < 100000) {
-      items.push({ invoiceNumber: n, amount: a });
-    }
+async function extractLines(file) {
+  const buf = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+  const lines = [];
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const pg = await pdf.getPage(i);
+    const ct = await pg.getTextContent();
+    const rows = [];
+    ct.items
+      .filter((x) => x.str && x.str.trim())
+      .forEach((x) => {
+        const y = x.transform[5];
+        const h = Math.abs(x.transform[3]) || x.height || 10;
+        // Same line when the baselines are within a third of the text height
+        const row = rows.find((r) => Math.abs(r.y - y) <= h / 3);
+        if (row) row.items.push(x);
+        else rows.push({ y, items: [x] });
+      });
+    rows
+      .sort((a, b) => b.y - a.y) // top of the page first
+      .forEach((r) =>
+        lines.push(
+          r.items
+            .sort((a, b) => a.transform[4] - b.transform[4])
+            .map((x) => x.str.trim())
+            .join(" "),
+        ),
+      );
   }
-  const seen = new Set();
-  const unique = items.filter(
-    (x) => !seen.has(x.invoiceNumber) && seen.add(x.invoiceNumber),
-  );
+  return lines;
+}
 
-  const totalMatch = txt.match(/Payment Total\s+£([\d,]+\.\d{2})/);
-  const total = totalMatch
-    ? parseFloat(totalMatch[1].replace(/,/g, ""))
-    : unique.reduce((s, x) => s + x.amount, 0);
-
-  const paymentNumber = txt.match(/Payment Number\s*[:\-]\s*(\d+)/i)?.[1] || "";
-
-  // Payment date = remittance date + 2 bank working days
-  const dm = txt.match(/(\d{2}\/\d{2}\/\d{4})/);
-  let paymentDate = new Date().toISOString().split("T")[0];
-  if (dm?.[1]) {
-    const [d, mo, y] = dm[1].split("/");
-    const dt = new Date(parseInt(y), parseInt(mo) - 1, parseInt(d));
-    // Add 2 bank working days — skip weekends
-    let daysAdded = 0;
-    while (daysAdded < 2) {
-      dt.setDate(dt.getDate() + 1);
-      const dow = dt.getDay();
-      if (dow !== 0 && dow !== 6) daysAdded++; // skip Sat(6) and Sun(0)
-    }
-    paymentDate = dt.toISOString().split("T")[0];
-  }
-
-  return {
-    items: unique,
-    total,
-    paymentNumber,
-    paymentDate,
-    fileName: file.name,
-  };
+/**
+ * Read a remittance advice PDF — known layouts exactly, anything else with
+ * the general reader (see lib/remittanceReader). knownInvoices: your invoice
+ * numbers. Always checked by you before it's saved.
+ */
+export async function parseRemittancePDF(file, { knownInvoices = [] } = {}) {
+  const lines = await extractLines(file);
+  return { ...readRemittance(lines, { knownInvoices }), fileName: file.name };
 }

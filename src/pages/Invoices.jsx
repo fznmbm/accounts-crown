@@ -34,6 +34,7 @@ import InvoiceGrid from "../components/InvoiceGrid";
 import NotesBanner from "../components/NotesBanner";
 import NoteCount from "../components/NoteCount";
 import { makeLink } from "../lib/notes";
+import { withWaitingPayments } from "../lib/remittances";
 
 const STATUS_OPTS = ["unpaid", "partial", "paid"];
 
@@ -564,6 +565,15 @@ export default function Invoices() {
       createdAt: editing?.createdAt || Date.now(),
     };
     const original = revisionOf?.original;
+    // A new invoice with nothing marked received: payments already received
+    // for it on a remittance count straight away
+    let waitingNote = "";
+    if (!editing && !original && !(record.paidAmount > 0)) {
+      const w = withWaitingPayments([record], invoices, remittances);
+      Object.assign(record, w.invoices[0]);
+      if (w.applied.length)
+        waitingNote = `Already paid ${fmt(w.applied.reduce((t, a) => t + a.amount, 0))} — remittance #${w.applied.map((a) => a.paymentNumber).join(", #")}.`;
+    }
     const saved = await setInvoices(
       original
         ? invoices
@@ -618,6 +628,7 @@ export default function Invoices() {
       toast.success(
         `#${original.invoiceNumber} replaced by the corrected #${record.invoiceNumber}.`,
       );
+    if (waitingNote) toast.success(waitingNote);
     close();
   };
 
@@ -771,9 +782,8 @@ export default function Invoices() {
       return;
     }
 
-    setInvoices([
-      ...invoices,
-      ...fresh.map((r) => ({
+    const imported = withWaitingPayments(
+      fresh.map((r) => ({
         id: uid(),
         invoiceNumber: r.invoiceNumber,
         poNumber: r.poNumber,
@@ -800,11 +810,16 @@ export default function Invoices() {
         remittanceId: null,
         createdAt: Date.now(),
       })),
-    ]);
+      invoices,
+      remittances,
+    );
+    // Payments that arrived before the invoice: marked paid now
+    setInvoices([...invoices, ...imported.invoices]);
     setPreview(null);
     setParseErr("");
+    const paidNow = new Set(imported.applied.map((a) => a.invoiceNumber)).size;
     toast.success(
-      `${fresh.length} invoice${fresh.length !== 1 ? "s" : ""} imported successfully.`,
+      `${fresh.length} invoice${fresh.length !== 1 ? "s" : ""} imported${paidNow ? ` — ${paidNow} already paid on a remittance, marked paid` : ""}.`,
     );
   };
 
@@ -1354,6 +1369,26 @@ export default function Invoices() {
                             ) : (
                               <span className="chip-amber">new route</span>
                             )}
+                            {(() => {
+                              // Paid before it was imported?
+                              const w = withWaitingPayments(
+                                [
+                                  {
+                                    invoiceNumber: r.invoiceNumber,
+                                    total: r.total,
+                                  },
+                                ],
+                                invoices,
+                                remittances,
+                              ).applied;
+                              return w.length ? (
+                                <span className="chip-green block mt-1 w-fit">
+                                  ✓ already paid{" "}
+                                  {fmt(w.reduce((t, a) => t + a.amount, 0))} —
+                                  remittance #{w[0].paymentNumber}
+                                </span>
+                              ) : null;
+                            })()}
                           </td>
                           <td className="td">
                             <button
@@ -2272,7 +2307,12 @@ export default function Invoices() {
                   a.click();
                   document.body.removeChild(a);
                   URL.revokeObjectURL(url);
-                  setInvoices([...invoices, ...fresh]);
+                  // Payments that arrived before the invoice count now
+                  setInvoices([
+                    ...invoices,
+                    ...withWaitingPayments(fresh, invoices, remittances)
+                      .invoices,
+                  ]);
                   // Months that were on hold for these routes are now invoiced
                   const releasedHolds = invoiceHolds.filter(
                     (h) =>

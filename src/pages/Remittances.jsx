@@ -4,59 +4,12 @@ import PageHeader from "../components/PageHeader";
 import Modal, { ModalFooter } from "../components/Modal";
 import EmptyState from "../components/EmptyState";
 import DropZone from "../components/DropZone";
+import RemittanceEditor from "../components/RemittanceEditor";
 import { parseRemittancePDF } from "../lib/pdfParser";
 import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
-import {
-  uid,
-  fmt,
-  fmtD,
-  liveInvoiceFor,
-  clientLabelOf,
-  cleanNum,
-  routeForNumber,
-} from "../lib/utils";
-
-// Matching (B-30): "INV-1407", "001407" and "1407" are the same invoice;
-// "1407-R1" and "CN-1407" are separate. A line naming a replaced invoice pays
-// its live revision — see liveInvoiceFor in lib/utils.
-
-// Adds (sign 1) or takes off (sign -1) a remittance's lines from the invoices
-// they pay. Every remittance adds to what's been received, so two part
-// payments of £6,000 show £12,000 received (B-16).
-const applyRemittance = (invoices, rem, sign) => {
-  const byId = new Map();
-  (rem.items || []).forEach((it) => {
-    const target = liveInvoiceFor(invoices, it.invoiceNumber);
-    if (target)
-      byId.set(
-        target.id,
-        (byId.get(target.id) || 0) + (Number(it.amount) || 0),
-      );
-  });
-  return invoices.map((inv) => {
-    if (!byId.has(inv.id)) return inv;
-    const amount = byId.get(inv.id);
-    const paid =
-      Math.round(((Number(inv.paidAmount) || 0) + sign * amount) * 100) / 100;
-    return {
-      ...inv,
-      paidAmount: Math.max(0, paid),
-      status:
-        paid <= 0.005
-          ? "unpaid"
-          : paid >= Number(inv.total) - 0.02
-            ? "paid"
-            : "partial",
-      remittanceId:
-        sign > 0
-          ? rem.id
-          : inv.remittanceId === rem.id
-            ? null
-            : inv.remittanceId,
-    };
-  });
-};
+import { uid, fmt, fmtD, clientLabelOf } from "../lib/utils";
+import { applyRemittance, waitingLines } from "../lib/remittances";
 
 export default function Remittances() {
   const {
@@ -79,39 +32,44 @@ export default function Remittances() {
     setParseErr("");
     setPreview(null);
     try {
-      const r = await parseRemittancePDF(files[0]);
-      if (r.items.length === 0)
+      const r = await parseRemittancePDF(files[0], {
+        // your invoice numbers, so a layout we don't know can still be read
+        knownInvoices: invoices.map((i) => i.invoiceNumber),
+      });
+      if (r.items.length === 0) {
+        // Can't read its lines — open it for entering by hand, with
+        // whatever was read (payment number, date, total)
         setParseErr(
-          `No invoice data found. Check this is a ${clientLabel} remittance advice PDF.`,
+          "Couldn't find the invoice lines in this PDF — enter them below (tick the invoices it paid).",
         );
-      else setPreview(r);
+        setPreview({ ...r, source: "manual" });
+      } else setPreview({ ...r, source: "pdf" });
     } catch (e) {
       setParseErr("Parse failed: " + e.message);
     }
     setParsing(false);
   };
 
-  const confirmSave = async () => {
+  // Saved from the editor — checked (or entered) by you
+  const confirmSave = async (checked) => {
     if (!preview) return;
-    const duplicate = remittances.find(
-      (r) => r.paymentNumber === preview.paymentNumber,
-    );
+    // Same payment number = the same remittance (a blank number never matches)
+    const duplicate =
+      checked.paymentNumber &&
+      remittances.find((r) => r.paymentNumber === checked.paymentNumber);
     if (duplicate) {
       const confirmed = await showConfirm({
-        title: `Payment #${preview.paymentNumber} already imported`,
-        message: "This remittance has already been imported. Import again?",
+        title: `Payment #${checked.paymentNumber} already imported`,
+        message:
+          "This remittance has already been saved. Replace it with this one?",
         type: "warning",
-        confirmLabel: "Import again",
+        confirmLabel: "Replace it",
       });
       if (!confirmed) return;
     }
     const rem = {
       id: uid(),
-      paymentNumber: preview.paymentNumber,
-      total: preview.total,
-      paymentDate: preview.paymentDate,
-      items: preview.items,
-      fileName: preview.fileName,
+      ...checked,
       createdAt: Date.now(),
     };
     // Importing the same payment again replaces it (never counted twice)
@@ -124,8 +82,9 @@ export default function Remittances() {
     setRemittances([...kept, rem]);
     setInvoices(applyRemittance(base, rem, 1));
     setPreview(null);
+    setParseErr("");
     toast.success(
-      `Remittance #${rem.paymentNumber} saved — ${rem.items.length} invoices reconciled.`,
+      `Remittance ${rem.paymentNumber ? `#${rem.paymentNumber} ` : ""}saved — ${rem.items.length} invoice${rem.items.length === 1 ? "" : "s"} reconciled.`,
     );
   };
 
@@ -140,7 +99,7 @@ export default function Remittances() {
         ? `What it paid will be taken off ${affectedInvoices.length} invoice${affectedInvoices.length !== 1 ? "s" : ""}.`
         : "This remittance will be permanently removed.";
     const confirmed = await showConfirm({
-      title: `Delete remittance #${rem.paymentNumber}?`,
+      title: `Delete remittance${rem.paymentNumber ? ` #${rem.paymentNumber}` : ""}?`,
       message,
       type: "danger",
       confirmLabel: "Delete",
@@ -149,7 +108,7 @@ export default function Remittances() {
     setRemittances(remittances.filter((r) => r.id !== id));
     if (affectedInvoices.length > 0)
       setInvoices(applyRemittance(invoices, rem, -1));
-    toast.success(`Remittance #${rem.paymentNumber} deleted.`);
+    toast.success("Remittance deleted.");
   };
 
   const sorted = [...remittances].sort((a, b) => b.createdAt - a.createdAt);
@@ -174,6 +133,17 @@ export default function Remittances() {
               }
               sublabel="One remittance at a time"
             />
+            <div className="flex justify-end">
+              <button
+                className="btn-secondary text-sm"
+                onClick={() => {
+                  setParseErr("");
+                  setPreview({ source: "manual", items: [] });
+                }}
+              >
+                + Enter remittance by hand
+              </button>
+            </div>
             {parseErr && (
               <div className="alert-danger text-sm text-red-700 dark:text-red-400">
                 {parseErr}
@@ -182,7 +152,7 @@ export default function Remittances() {
           </>
         )}
 
-        {preview && (
+        {/* {preview && (
           <div className="card overflow-hidden border-blue-200 dark:border-blue-800">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 sm:px-5 py-3 bg-blue-50 dark:bg-blue-900/20 border-b border-blue-100 dark:border-blue-800">
               <div>
@@ -257,6 +227,23 @@ export default function Remittances() {
               </table>
             </div>
           </div>
+        )} */}
+
+        {preview && (
+          <>
+            {parseErr && <div className="alert-warn text-sm">{parseErr}</div>}
+            <RemittanceEditor
+              initial={preview}
+              invoices={invoices}
+              routes={routes}
+              clientLabel={clientLabel}
+              onCancel={() => {
+                setPreview(null);
+                setParseErr("");
+              }}
+              onSave={confirmSave}
+            />
+          </>
         )}
 
         {sorted.length === 0 ? (
@@ -282,11 +269,12 @@ export default function Remittances() {
                 >
                   <div className="min-w-0">
                     <p className="font-mono font-semibold text-gray-900 dark:text-gray-100">
-                      #{r.paymentNumber}
+                      {r.paymentNumber ? `#${r.paymentNumber}` : "No ref"}
                     </p>
                     <p className="muted">
                       {fmtD(r.paymentDate)} · {r.items?.length} invoices
                     </p>
+                    <WaitingNote rem={r} invoices={invoices} />
                   </div>
                   <div className="flex items-center gap-1 flex-shrink-0">
                     <span className="text-sm font-semibold text-green-700 dark:text-green-400">
@@ -326,13 +314,14 @@ export default function Remittances() {
                     onClick={() => setDetail(r)}
                   >
                     <td className="td font-mono font-semibold text-gray-900 dark:text-gray-100">
-                      #{r.paymentNumber}
+                      {r.paymentNumber ? `#${r.paymentNumber}` : "No ref"}
                     </td>
                     <td className="td text-xs text-gray-500 dark:text-gray-400">
                       {r.fileName}
                     </td>
                     <td className="td text-gray-600 dark:text-gray-400">
                       {r.items?.length} invoices
+                      <WaitingNote rem={r} invoices={invoices} />
                     </td>
                     <td className="td text-gray-600 dark:text-gray-400">
                       {fmtD(r.paymentDate)}
@@ -358,7 +347,7 @@ export default function Remittances() {
 
       {detail && (
         <Modal
-          title={`Remittance — Payment #${detail.paymentNumber}`}
+          title={`Remittance${detail.paymentNumber ? ` — Payment #${detail.paymentNumber}` : ""}`}
           onClose={() => setDetail(null)}
         >
           <div className="grid grid-cols-2 gap-3 mb-5">
@@ -385,7 +374,14 @@ export default function Remittances() {
             <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
               {detail.items?.map((it, i) => (
                 <tr key={i}>
-                  <td className="td font-mono">#{it.invoiceNumber}</td>
+                  <td className="td font-mono">
+                    #{it.invoiceNumber}
+                    {waitingLines({ items: [it] }, invoices).length > 0 && (
+                      <span className="block font-sans text-xs text-amber-700 dark:text-amber-400">
+                        ⏳ Invoice not imported yet — paid when it is
+                      </span>
+                    )}
+                  </td>
                   <td className="td-r font-medium">{fmt(it.amount)}</td>
                 </tr>
               ))}
@@ -407,5 +403,19 @@ export default function Remittances() {
         </Modal>
       )}
     </div>
+  );
+}
+
+// "2 payments waiting for invoices: #1563, #1580" — lines for invoices not in
+// the app yet; they're applied when those invoices are imported
+function WaitingNote({ rem, invoices }) {
+  const waiting = waitingLines(rem, invoices);
+  if (!waiting.length) return null;
+  return (
+    <span className="block text-xs text-amber-700 dark:text-amber-400">
+      ⏳ {waiting.length} payment{waiting.length === 1 ? "" : "s"} waiting for
+      invoice{waiting.length === 1 ? "" : "s"}:{" "}
+      {waiting.map((w) => `#${w.invoiceNumber}`).join(", ")}
+    </span>
   );
 }
