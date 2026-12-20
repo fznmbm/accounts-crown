@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect } from "react";
+import { useState, useMemo, useRef, useEffect, Fragment } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useApp } from "../context/AppContext";
 import PageHeader from "../components/PageHeader";
@@ -157,6 +157,9 @@ export default function Attendance() {
   const [bulkDriverId, setBulkDriverId] = useState("");
   const [bulkStatus, setBulkStatus] = useState("ran");
   const [bulkDates, setBulkDates] = useState([]);
+  const [bulkPaId, setBulkPaId] = useState("__keep");
+  const [bulkReason, setBulkReason] = useState("inset_day");
+  const [bulkHolToCal, setBulkHolToCal] = useState(true);
   const [noRunOtherText, setNoRunOtherText] = useState("");
   // Day form: also put a holiday marked here into the Holiday Calendar
   const [holToCalendar, setHolToCalendar] = useState(true);
@@ -943,93 +946,294 @@ export default function Attendance() {
     }
   };
 
+  // ── Bulk assign ──
+  // Driver choice: a staff id, "__keep" (each day's driver; the regular on an
+  // empty day) or "__split" (the route's regular AM/PM staff).
+  // PA choice: a staff id, "__keep", "__regular" or "__none".
+  const bulkCanPick = (d, route) =>
+    !isHoliday(d, route.id) && !isNonOperational(d, route.id);
+  const bulkDays = (route) =>
+    route
+      ? getAllDays(month, year)
+          .filter((d) => bulkCanPick(d, route))
+          .map((d) => dateKey(d))
+      : [];
   const openBulkAssign = (route) => {
     setBulkRoute(route);
-    setBulkDriverId(route.primaryDriverId || "");
+    setBulkDriverId(route.splitStaff ? "__split" : route.primaryDriverId || "");
+    setBulkPaId("__keep");
     setBulkStatus("ran");
-    // Pre-select all recorded days for this route this month
-    const recorded = workingDays
-      .filter((d) => !isHoliday(d, route.id) && !isNonOperational(d, route.id))
-      .map((d) => dateKey(d));
-    setBulkDates(recorded);
+    setBulkReason("inset_day");
+    setBulkHolToCal(true);
+    // Only days with nothing recorded yet — covers, no-runs and half days
+    // already marked are left alone unless ticked
+    setBulkDates(bulkDays(route).filter((k) => !getAtt(k, route.id)));
     setShowBulkAssign(true);
   };
 
+  const DRIVER_KEYS = [
+    "driverId",
+    "driverName",
+    "isCoverDriver",
+    "isSplitRun",
+    "isExternalDriver",
+    "externalDriverName",
+    "amDriverId",
+    "amDriverName",
+    "pmDriverId",
+    "pmDriverName",
+    "amPaId",
+    "amPaName",
+    "pmPaId",
+    "pmPaName",
+  ];
+  const PA_KEYS = [
+    "paId",
+    "paName",
+    "isCoverPA",
+    "isExternalPA",
+    "externalPAName",
+  ];
+  const pickKeys = (o, keys) => Object.fromEntries(keys.map((k) => [k, o[k]]));
+
+  /** The record a bulk assign would save for one day */
+  const bulkRecord = (dateStr, existing) => {
+    const r = bulkRoute;
+    const nm = (id) => staff.find((s) => s.id === id)?.name || "";
+    const noSplit = {
+      isSplitRun: false,
+      amDriverId: null,
+      amDriverName: null,
+      pmDriverId: null,
+      pmDriverName: null,
+      amPaId: null,
+      amPaName: null,
+      pmPaId: null,
+      pmPaName: null,
+    };
+    const oneDriver = (id) => ({
+      driverId: id || "",
+      driverName: nm(id),
+      isCoverDriver: !!id && id !== r.primaryDriverId,
+      isExternalDriver: false,
+      externalDriverName: "",
+      ...noSplit,
+    });
+    const regularDriver = () =>
+      r.splitStaff
+        ? {
+            ...oneDriver(r.primaryDriverId),
+            isCoverDriver: false,
+            ...splitFor(r),
+          }
+        : oneDriver(r.primaryDriverId);
+    const dChoice = bulkStatus === "no_run" ? "__keep" : bulkDriverId;
+    const drv =
+      dChoice === "__keep"
+        ? existing
+          ? pickKeys(existing, DRIVER_KEYS)
+          : regularDriver()
+        : dChoice === "__split"
+          ? regularDriver()
+          : oneDriver(dChoice);
+
+    // PA — left as it is when the driver side is the regular AM/PM staff
+    const pChoice =
+      bulkStatus === "no_run" || dChoice === "__split" ? "__keep" : bulkPaId;
+    const regPA = {
+      paId: r.primaryPAId || "",
+      paName: nm(r.primaryPAId),
+      isCoverPA: false,
+      isExternalPA: false,
+      externalPAName: "",
+    };
+    let pa;
+    if (pChoice === "__keep")
+      pa = existing ? pickKeys(existing, PA_KEYS) : regPA;
+    else if (pChoice === "__regular") pa = regPA;
+    else if (pChoice === "__none")
+      pa = { ...regPA, paId: "", paName: "", isCoverPA: false };
+    else
+      pa = {
+        ...regPA,
+        paId: pChoice,
+        paName: nm(pChoice),
+        isCoverPA: pChoice !== r.primaryPAId,
+      };
+    // A split day keeps its AM/PM PA in its own fields
+    if (drv.isSplitRun && pChoice !== "__keep") {
+      const reg = splitFor(r);
+      const one = pChoice === "__regular" ? null : pa.paId || null;
+      drv.amPaId = pChoice === "__regular" ? reg.amPaId : one;
+      drv.amPaName = pChoice === "__regular" ? reg.amPaName : pa.paName || null;
+      drv.pmPaId = pChoice === "__regular" ? reg.pmPaId : one;
+      drv.pmPaName = pChoice === "__regular" ? reg.pmPaName : pa.paName || null;
+    }
+
+    const routePupils = pupils.filter(
+      (p) => p.routeId === r.id && p.status === "active",
+    );
+    const rec = {
+      ...(existing || {}),
+      id: existing?.id || uid(),
+      month,
+      year,
+      date: dateStr,
+      routeId: r.id,
+      routeNumber: r.number,
+      status: bulkStatus,
+      daysValue:
+        bulkStatus === "no_run" ? 0 : bulkStatus === "half_day" ? 0.5 : 1,
+      ...drv,
+      ...pa,
+      childrenAttendance:
+        existing?.childrenAttendance ||
+        routePupils.map((p) => ({
+          childId: p.id,
+          name: `${p.firstName} ${p.lastName}`,
+          attended: true,
+          absenceReason: "",
+        })),
+      noRunReason: bulkStatus === "no_run" ? bulkReason : "",
+      notes: existing?.notes || "",
+      createdAt: existing?.createdAt || Date.now(),
+    };
+    // Pay for covers: the day's own price stays while it's the same person,
+    // otherwise their last price on this rate, else the route rate
+    rec.payRates = Object.fromEntries(
+      payItems(rec).map((it) => [
+        it.key,
+        existing &&
+        whoFor(existing, it.key) === it.who &&
+        numOrNull(existing.payRates?.[it.key]) != null
+          ? Number(existing.payRates[it.key])
+          : it.suggested,
+      ]),
+    );
+    return rec;
+  };
+
+  // What a day looks like, for comparing before and after
+  const bulkSig = (a) =>
+    JSON.stringify([
+      a.status,
+      a.status === "no_run" ? a.noRunReason || "" : "",
+      a.isSplitRun
+        ? [a.amDriverId, a.pmDriverId, a.amPaId, a.pmPaId]
+        : a.isExternalDriver
+          ? `x:${a.externalDriverName}`
+          : a.driverId || "",
+      a.isExternalPA ? `x:${a.externalPAName}` : a.paId || "",
+      Object.entries(a.payRates || {})
+        .filter(([, v]) => numOrNull(v) != null)
+        .map(([k, v]) => [k, Number(v)])
+        .sort(),
+    ]);
+  const bulkLabel = (a) => {
+    if (!a) return "empty";
+    if (a.status === "no_run")
+      return (
+        {
+          inset_day: "INSET",
+          bank_holiday: "Bank hol",
+          school_holiday: "School hol",
+        }[a.noRunReason] || "No run"
+      );
+    const who = a.isSplitRun
+      ? `${cellName(a.amDriverId, a.amDriverName) || "?"}/${
+          cellName(a.pmDriverId, a.pmDriverName) ||
+          cellName(a.amDriverId, a.amDriverName) ||
+          "?"
+        }`
+      : a.isExternalDriver
+        ? a.externalDriverName?.split(" ")[0] || "Ext"
+        : cellName(a.driverId, a.driverName) || "?";
+    return a.status === "half_day" ? `½ ${who}` : who;
+  };
+  const bulkPrice = (a) => {
+    const v = numOrNull(a?.payRates?.driver ?? a?.payRates?.amDriver);
+    return v != null ? `£${v % 1 ? v.toFixed(2) : v}` : "";
+  };
+  const bulkPlan = () =>
+    [...bulkDates].sort().map((d) => {
+      const existing = getAtt(d, bulkRoute.id);
+      if (bulkStatus === "clear")
+        return { date: d, existing, kind: existing ? "clear" : "same" };
+      const rec = bulkRecord(d, existing);
+      const kind = !existing
+        ? "new"
+        : bulkSig(existing) === bulkSig(rec)
+          ? "same"
+          : "change";
+      return { date: d, existing, rec, kind };
+    });
+
   const saveBulkAssign = async () => {
     if (!bulkRoute || bulkDates.length === 0) return;
-    if (bulkStatus !== "clear" && !bulkDriverId) return;
+    if (bulkStatus !== "clear" && bulkStatus !== "no_run" && !bulkDriverId)
+      return;
+    const plan = bulkPlan();
 
-    // Handle clear
     if (bulkStatus === "clear") {
-      const toDelete = attendance
-        .filter((a) => bulkDates.includes(a.date) && a.routeId === bulkRoute.id)
-        .map((a) => a.id);
-      const updated = attendance.filter(
-        (a) => !(bulkDates.includes(a.date) && a.routeId === bulkRoute.id),
+      const toClear = plan.filter((p) => p.kind === "clear");
+      if (toClear.length === 0) {
+        setShowBulkAssign(false);
+        return;
+      }
+      const ok = await showConfirm({
+        title: `Clear ${toClear.length} day${toClear.length !== 1 ? "s" : ""}?`,
+        message: `This removes what's recorded for Route ${bulkRoute.number} on the selected days.`,
+        type: "danger",
+        confirmLabel: "Clear records",
+      });
+      if (!ok) return;
+      const ids = toClear.map((p) => p.existing.id);
+      const saved = await setAttendance(
+        attendance.filter((a) => !ids.includes(a.id)),
       );
-      const saved = await setAttendance(updated);
       if (!saved) return; // save failed — keep the form open (P0-11f)
-      if (toDelete.length > 0) await deleteAttendanceRecords(toDelete);
+      await deleteAttendanceRecords(ids);
       setShowBulkAssign(false);
       return;
     }
-    const selectedDriver = staff.find((s) => s.id === bulkDriverId);
-    const isPrimary = bulkDriverId === bulkRoute.primaryDriverId;
-    const primaryPA = staff.find((s) => s.id === bulkRoute.primaryPAId);
 
-    const updated = [...attendance];
-
-    bulkDates.forEach((dateStr) => {
-      const existing = updated.find(
-        (a) => a.date === dateStr && a.routeId === bulkRoute.id,
+    const changed = plan.filter((p) => p.kind !== "same");
+    const byId = new Map(changed.map((p) => [p.rec.id, p.rec]));
+    const updated = [
+      ...attendance.map((a) => byId.get(a.id) || a),
+      ...changed.filter((p) => !p.existing).map((p) => p.rec),
+    ];
+    if (changed.length > 0) {
+      const saved = await setAttendance(updated);
+      if (!saved) return; // save failed — keep the form open (P0-11f)
+    }
+    // Holiday reasons go into the Holiday Calendar, as on the day form
+    if (
+      bulkStatus === "no_run" &&
+      bulkHolToCal &&
+      HOLIDAY_NO_RUN.includes(bulkReason)
+    ) {
+      const missing = plan.filter(
+        (p) =>
+          !holidays.some(
+            (h) =>
+              h.date === p.date &&
+              (h.allRoutes || h.routeIds?.includes(bulkRoute.id)),
+          ),
       );
-      const routePupils = pupils.filter(
-        (p) => p.routeId === bulkRoute.id && p.status === "active",
-      );
-
-      const record = {
-        id: existing?.id || uid(),
-        month,
-        year,
-        date: dateStr,
-        routeId: bulkRoute.id,
-        routeNumber: bulkRoute.number,
-        status: bulkStatus,
-        daysValue:
-          bulkStatus === "no_run" ? 0 : bulkStatus === "half_day" ? 0.5 : 1,
-        driverId: bulkDriverId,
-        driverName: selectedDriver?.name || "",
-        isCoverDriver: !isPrimary,
-        amDriverId: null,
-        amDriverName: null,
-        pmDriverId: null,
-        pmDriverName: null,
-        paId: existing?.paId || bulkRoute.primaryPAId || "",
-        paName: existing?.paName || primaryPA?.name || "",
-        isCoverPA: false,
-        childrenAttendance:
-          existing?.childrenAttendance ||
-          routePupils.map((p) => ({
-            childId: p.id,
-            name: `${p.firstName} ${p.lastName}`,
-            attended: true,
-            absenceReason: "",
+      if (missing.length > 0)
+        await addToCalendar(
+          missing.map((p) => ({
+            date: p.date,
+            routeId: bulkRoute.id,
+            reason: bulkReason,
           })),
-        noRunReason: bulkStatus === "no_run" ? "other" : "",
-        notes: existing?.notes || "",
-        createdAt: existing?.createdAt || Date.now(),
-      };
-
-      if (existing) {
-        const idx = updated.findIndex((a) => a.id === existing.id);
-        updated[idx] = record;
-      } else {
-        updated.push(record);
-      }
-    });
-
-    const saved = await setAttendance(updated);
-    if (!saved) return; // save failed — keep the form open (P0-11f)
+        );
+    }
+    if (changed.length > 0)
+      toast.success(
+        `Route ${bulkRoute.number}: ${changed.length} day${changed.length !== 1 ? "s" : ""} updated.`,
+      );
     setShowBulkAssign(false);
   };
 
@@ -3158,162 +3362,434 @@ export default function Attendance() {
       )}
 
       {/* ── Bulk assign modal ── */}
-      {showBulkAssign && bulkRoute && (
-        <Modal
-          title={`Bulk assign — Route ${bulkRoute.number}`}
-          onClose={() => setShowBulkAssign(false)}
-          size="lg"
-        >
-          <div className="space-y-4">
-            {/* Driver + status */}
-            <FormGrid cols={bulkStatus === "clear" ? 1 : 2}>
-              {bulkStatus !== "clear" && (
-                <FormField label="Driver to assign *">
-                  <select
-                    className="input"
-                    value={bulkDriverId}
-                    onChange={(e) => setBulkDriverId(e.target.value)}
-                  >
-                    <option value="">Select driver…</option>
-                    {pickStaff(drivers, bulkDriverId).map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {staffLabel(s)}
-                        {s.id === bulkRoute.primaryDriverId ? " (regular)" : ""}
-                      </option>
-                    ))}
-                  </select>
-                </FormField>
-              )}
-              <FormField label="Status">
-                <select
-                  className="input"
-                  value={bulkStatus}
-                  onChange={(e) => setBulkStatus(e.target.value)}
-                >
-                  <option value="ran">Ran</option>
-                  <option value="no_run">Did not run</option>
-                  <option value="half_day">Half day</option>
-                  <option value="clear">⌫ Clear records</option>
-                </select>
-              </FormField>
-            </FormGrid>
-
-            {bulkDriverId && bulkDriverId !== bulkRoute.primaryDriverId && (
-              <div className="alert-warn text-xs text-amber-700 dark:text-amber-400">
-                ⚠ This is a cover driver — all selected days will be marked as
-                cover.
-              </div>
-            )}
-
-            {/* Date selection */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <p className="label">
-                  Select days to apply ({bulkDates.length} selected)
-                </p>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    className="text-xs text-blue-600 dark:text-blue-400 hover:underline"
-                    onClick={() =>
-                      setBulkDates(
-                        workingDays
-                          .filter(
-                            (d) =>
-                              !isHoliday(d, bulkRoute.id) &&
-                              !isNonOperational(d, bulkRoute.id),
-                          )
-                          .map((d) => dateKey(d)),
-                      )
-                    }
-                  >
-                    Select all
-                  </button>
-                  <button
-                    type="button"
-                    className="text-xs text-gray-400 dark:text-gray-500 hover:underline"
-                    onClick={() => setBulkDates([])}
-                  >
-                    Clear all
-                  </button>
-                </div>
-              </div>
-              <div className="grid grid-cols-5 gap-1.5 max-h-64 overflow-y-auto">
-                {workingDays
-                  .filter(
-                    (d) =>
-                      !isHoliday(d, bulkRoute.id) &&
-                      !isNonOperational(d, bulkRoute.id),
-                  )
-                  .map((d) => {
-                    const key = dateKey(d);
-                    const checked = bulkDates.includes(key);
-                    const current = getAtt(d, bulkRoute.id);
-                    const currentDriverName = current
-                      ? staff
-                          .find((s) => s.id === current.driverId)
-                          ?.name?.split(" ")[0] || "?"
-                      : null;
-                    return (
+      {showBulkAssign &&
+        bulkRoute &&
+        (() => {
+          const r = bulkRoute;
+          const plan = bulkPlan();
+          const planBy = Object.fromEntries(plan.map((p) => [p.date, p]));
+          const count = (k) => plan.filter((p) => p.kind === k).length;
+          const nNew = count("new");
+          const nChange = count("change");
+          const nSame = count("same");
+          const nClear = count("clear");
+          const toSave = bulkStatus === "clear" ? nClear : nNew + nChange;
+          const needDriver = bulkStatus === "ran" || bulkStatus === "half_day";
+          const isSplitChoice = bulkDriverId === "__split";
+          const opDays = r.operationalDays || [1, 2, 3, 4, 5];
+          const cols = [1, 2, 3, 4, 5, 6, 0].filter((d) =>
+            d >= 1 && d <= 5 ? true : opDays.includes(d),
+          );
+          const colName = {
+            1: "Mon",
+            2: "Tue",
+            3: "Wed",
+            4: "Thu",
+            5: "Fri",
+            6: "Sat",
+            0: "Sun",
+          };
+          // The month as weeks, Monday first
+          const weeks = [];
+          getAllDays(month, year).forEach((d) => {
+            if (!cols.includes(d.getDay())) return;
+            const mon = new Date(d);
+            mon.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+            const wk = dateKey(mon);
+            let row = weeks.find((w) => w.key === wk);
+            if (!row) weeks.push((row = { key: wk, days: {} }));
+            row.days[d.getDay()] = d;
+          });
+          const toggle = (keys) =>
+            setBulkDates((prev) => {
+              const allOn = keys.every((k) => prev.includes(k));
+              return allOn
+                ? prev.filter((k) => !keys.includes(k))
+                : [...new Set([...prev, ...keys])];
+            });
+          const dayName = (k) => {
+            const d = new Date(k);
+            return `${colName[d.getDay()]} ${d.getDate()}`;
+          };
+          const resultText =
+            bulkStatus === "clear"
+              ? "cleared"
+              : bulkStatus === "no_run"
+                ? `No run · ${NO_RUN_REASONS.find((x) => x.value === bulkReason)?.label || ""}`
+                : `${bulkStatus === "half_day" ? "Half day" : "Ran"} · ${
+                    bulkDriverId === "__keep"
+                      ? "each day's driver"
+                      : isSplitChoice
+                        ? "regular AM/PM staff"
+                        : cellName(bulkDriverId, "")
+                  }${
+                    isSplitChoice
+                      ? ""
+                      : ` · ${
+                          bulkPaId === "__keep"
+                            ? "PA kept"
+                            : bulkPaId === "__regular"
+                              ? "regular PA"
+                              : bulkPaId === "__none"
+                                ? "no PA"
+                                : `PA ${cellName(bulkPaId, "")}`
+                        }`
+                  }`;
+          const changes = plan.filter(
+            (p) => p.kind === "change" || p.kind === "clear",
+          );
+          return (
+            <Modal
+              title={`Bulk assign — Route ${r.number}`}
+              onClose={() => setShowBulkAssign(false)}
+              size="lg"
+            >
+              <div className="space-y-4">
+                {/* What to set */}
+                <div>
+                  <p className="label mb-1.5">Status</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      ["ran", "Ran"],
+                      ["half_day", "Half day"],
+                      ["no_run", "Did not run"],
+                      ["clear", "Clear records"],
+                    ].map(([v, l]) => (
                       <button
-                        key={key}
+                        key={v}
                         type="button"
-                        onClick={() =>
-                          setBulkDates((prev) =>
-                            prev.includes(key)
-                              ? prev.filter((x) => x !== key)
-                              : [...prev, key],
-                          )
-                        }
-                        className={`p-2 rounded-lg border-2 text-center transition-all ${
-                          checked
-                            ? "bg-blue-600 border-blue-600 text-white"
-                            : "bg-gray-50 dark:bg-gray-700/50 border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:border-blue-300"
+                        onClick={() => setBulkStatus(v)}
+                        aria-pressed={bulkStatus === v}
+                        className={`px-3 py-1.5 rounded-lg text-sm border transition-colors ${
+                          bulkStatus === v
+                            ? v === "clear"
+                              ? "bg-red-600 border-red-600 text-white"
+                              : "bg-blue-600 border-blue-600 text-white"
+                            : "border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:border-blue-400"
                         }`}
                       >
-                        <div className="text-xs font-semibold">
-                          {new Date(key).getDate()}
-                        </div>
-                        <div className="text-[9px] opacity-75">
-                          {
-                            ["Mon", "Tue", "Wed", "Thu", "Fri"][
-                              new Date(key).getDay() - 1
-                            ]
-                          }
-                        </div>
-                        {currentDriverName && (
-                          <div className="text-[8px] opacity-75 truncate">
-                            {currentDriverName}
-                          </div>
-                        )}
+                        {l}
                       </button>
-                    );
-                  })}
-              </div>
-              <p className="muted text-xs mt-2">
-                Click days to toggle. Blue = will be updated. Shows current
-                driver name where already recorded.
-              </p>
-            </div>
-          </div>
+                    ))}
+                  </div>
+                </div>
 
-          <ModalFooter>
-            <button
-              className="btn-secondary"
-              onClick={() => setShowBulkAssign(false)}
-            >
-              Cancel
-            </button>
-            <button
-              className="btn-primary"
-              onClick={saveBulkAssign}
-              disabled={!bulkDriverId || bulkDates.length === 0}
-            >
-              Apply to {bulkDates.length} day{bulkDates.length !== 1 ? "s" : ""}
-            </button>
-          </ModalFooter>
-        </Modal>
-      )}
+                {needDriver && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <FormField label="Driver">
+                      <select
+                        className="input"
+                        value={bulkDriverId}
+                        onChange={(e) => setBulkDriverId(e.target.value)}
+                      >
+                        <option value="">Select driver…</option>
+                        {r.splitStaff && (
+                          <option value="__split">Regular AM/PM staff</option>
+                        )}
+                        <option value="__keep">Keep each day's driver</option>
+                        {pickStaff(drivers, bulkDriverId).map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {staffLabel(s)}
+                            {s.id === r.primaryDriverId ? " (regular)" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </FormField>
+                    {isSplitChoice ? (
+                      <div className="muted text-xs sm:pt-7">
+                        AM and PM drivers and PAs are set to the route's
+                        regulars.
+                      </div>
+                    ) : (
+                      <FormField label="PA">
+                        <select
+                          className="input"
+                          value={bulkPaId}
+                          onChange={(e) => setBulkPaId(e.target.value)}
+                        >
+                          <option value="__keep">Keep each day's PA</option>
+                          {r.primaryPAId && (
+                            <option value="__regular">
+                              {cellName(r.primaryPAId, "")} (regular)
+                            </option>
+                          )}
+                          <option value="__none">No PA</option>
+                          {pickStaff(pas, bulkPaId)
+                            .filter((s) => s.id !== r.primaryPAId)
+                            .map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {staffLabel(s)}
+                              </option>
+                            ))}
+                        </select>
+                      </FormField>
+                    )}
+                  </div>
+                )}
+
+                {bulkStatus === "no_run" && (
+                  <div className="space-y-2">
+                    <FormField label="Reason">
+                      <select
+                        className="input"
+                        value={bulkReason}
+                        onChange={(e) => setBulkReason(e.target.value)}
+                      >
+                        {NO_RUN_REASONS.filter(
+                          (x) => x.value !== "non_operational",
+                        ).map((x) => (
+                          <option key={x.value} value={x.value}>
+                            {x.label}
+                          </option>
+                        ))}
+                      </select>
+                    </FormField>
+                    {HOLIDAY_NO_RUN.includes(bulkReason) && (
+                      <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5"
+                          checked={bulkHolToCal}
+                          onChange={(e) => setBulkHolToCal(e.target.checked)}
+                        />
+                        Also add these days to the Holiday Calendar for this
+                        route
+                      </label>
+                    )}
+                  </div>
+                )}
+
+                {needDriver &&
+                  bulkDriverId &&
+                  !["__keep", "__split"].includes(bulkDriverId) &&
+                  bulkDriverId !== r.primaryDriverId && (
+                    <div className="alert-warn text-xs text-amber-700 dark:text-amber-400">
+                      {cellName(bulkDriverId, "")} will be the cover driver on
+                      the selected days. Their price is their last one on this
+                      rate, or the route rate. You can change it on each day.
+                    </div>
+                  )}
+
+                {/* Days */}
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <p className="label">Days · {bulkDates.length} selected</p>
+                    <div className="flex gap-1.5">
+                      {[
+                        [
+                          "Empty days",
+                          () =>
+                            setBulkDates(
+                              bulkDays(r).filter((k) => !getAtt(k, r.id)),
+                            ),
+                        ],
+                        ["All", () => setBulkDates(bulkDays(r))],
+                        ["None", () => setBulkDates([])],
+                      ].map(([l, fn]) => (
+                        <button
+                          key={l}
+                          type="button"
+                          onClick={fn}
+                          className="px-2 py-1 rounded-md text-xs border border-gray-300 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:border-blue-400"
+                        >
+                          {l}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div
+                    className="grid gap-1"
+                    style={{
+                      gridTemplateColumns: `1.75rem repeat(${cols.length}, minmax(0, 1fr))`,
+                    }}
+                  >
+                    <div />
+                    {cols.map((c) => (
+                      <div
+                        key={c}
+                        className="text-center text-[11px] text-gray-500 dark:text-gray-400"
+                      >
+                        {colName[c]}
+                      </div>
+                    ))}
+                    {weeks.map((w) => {
+                      const wkKeys = Object.values(w.days)
+                        .filter((d) => bulkCanPick(d, r))
+                        .map((d) => dateKey(d));
+                      return (
+                        <Fragment key={w.key}>
+                          <button
+                            type="button"
+                            title="Select this week"
+                            disabled={wkKeys.length === 0}
+                            onClick={() => toggle(wkKeys)}
+                            className="text-[10px] rounded-md text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/30 disabled:text-gray-300 dark:disabled:text-gray-600"
+                          >
+                            Wk
+                          </button>
+                          {cols.map((c) => {
+                            const d = w.days[c];
+                            if (!d) return <div key={c} />;
+                            const k = dateKey(d);
+                            if (!bulkCanPick(d, r))
+                              return (
+                                <div
+                                  key={c}
+                                  className="rounded-lg border border-dashed border-gray-200 dark:border-gray-700 p-1.5 text-gray-400 dark:text-gray-500"
+                                >
+                                  <div className="text-xs font-medium">
+                                    {d.getDate()}
+                                  </div>
+                                  <div className="text-[10px] truncate">
+                                    {isHoliday(d, r.id)
+                                      ? HOL_LABEL[getHolidayType(d, r.id)] ||
+                                        "Holiday"
+                                      : "Not run"}
+                                  </div>
+                                </div>
+                              );
+                            const att = getAtt(d, r.id);
+                            const on = bulkDates.includes(k);
+                            const p = planBy[k];
+                            const price = bulkPrice(att);
+                            const paNm =
+                              att && !att.isSplitRun && att.status !== "no_run"
+                                ? att.isExternalPA
+                                  ? att.externalPAName?.split(" ")[0]
+                                  : cellName(att.paId, att.paName)
+                                : "";
+                            return (
+                              <button
+                                key={c}
+                                type="button"
+                                aria-pressed={on}
+                                onClick={() => toggle([k])}
+                                className={`rounded-lg p-1.5 text-left min-w-0 transition-colors ${
+                                  on
+                                    ? "border-2 border-blue-500 bg-blue-50 dark:bg-blue-900/30"
+                                    : "border border-gray-200 dark:border-gray-700 hover:border-blue-300 dark:hover:border-blue-700"
+                                }`}
+                              >
+                                <div className="text-xs font-medium text-gray-800 dark:text-gray-100">
+                                  {d.getDate()}
+                                </div>
+                                {att ? (
+                                  <div
+                                    className={`mt-0.5 text-[10px] leading-tight rounded px-1 truncate border ${STATUS_STYLE[getCellStatus(att)] || ""}`}
+                                    title={`${bulkLabel(att)}${price ? ` ${price}` : ""}${paNm ? ` + ${paNm}` : ""}`}
+                                  >
+                                    {bulkLabel(att)}
+                                    {price ? ` ${price}` : ""}
+                                  </div>
+                                ) : (
+                                  <div className="mt-0.5 text-[10px] text-gray-400 dark:text-gray-500">
+                                    empty
+                                  </div>
+                                )}
+                                {paNm && (
+                                  <div className="text-[10px] text-gray-500 dark:text-gray-400 truncate">
+                                    + {paNm}
+                                  </div>
+                                )}
+                                {on && p && p.kind !== "same" && (
+                                  <div className="text-[10px] font-medium text-blue-700 dark:text-blue-300 truncate">
+                                    →{" "}
+                                    {p.kind === "clear"
+                                      ? "clear"
+                                      : `${bulkLabel(p.rec)}${bulkPrice(p.rec) ? ` ${bulkPrice(p.rec)}` : ""}`}
+                                  </div>
+                                )}
+                                {on && p?.kind === "same" && (
+                                  <div className="text-[10px] text-gray-400 dark:text-gray-500">
+                                    no change
+                                  </div>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </Fragment>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* What will happen */}
+                {bulkDates.length > 0 && (
+                  <div
+                    className="rounded-lg bg-gray-50 dark:bg-gray-800/60 px-3 py-2 text-sm text-gray-700 dark:text-gray-300"
+                    aria-live="polite"
+                  >
+                    {toSave === 0 ? (
+                      <span>
+                        The selected days already match — nothing to change.
+                      </span>
+                    ) : bulkStatus === "clear" ? (
+                      <span>
+                        {nClear} day{nClear !== 1 ? "s" : ""} will be cleared.
+                      </span>
+                    ) : (
+                      <span>
+                        {toSave} day{toSave !== 1 ? "s" : ""} will be set to{" "}
+                        <span className="font-medium">{resultText}</span>
+                        {" — "}
+                        {[
+                          nNew && `${nNew} empty`,
+                          nChange && `${nChange} changed`,
+                          nSame && `${nSame} already right`,
+                        ]
+                          .filter(Boolean)
+                          .join(", ")}
+                        .
+                      </span>
+                    )}
+                    {changes.length > 0 && (
+                      <ul className="mt-1 text-xs text-gray-600 dark:text-gray-400 space-y-0.5">
+                        {changes.slice(0, 5).map((p) => (
+                          <li key={p.date}>
+                            {dayName(p.date)}: {bulkLabel(p.existing)}
+                            {bulkPrice(p.existing)
+                              ? ` ${bulkPrice(p.existing)}`
+                              : ""}{" "}
+                            →{" "}
+                            {p.kind === "clear"
+                              ? "cleared"
+                              : `${bulkLabel(p.rec)}${bulkPrice(p.rec) ? ` ${bulkPrice(p.rec)}` : ""}`}
+                          </li>
+                        ))}
+                        {changes.length > 5 && (
+                          <li>…and {changes.length - 5} more</li>
+                        )}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <ModalFooter>
+                <button
+                  className="btn-secondary"
+                  onClick={() => setShowBulkAssign(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  className={
+                    bulkStatus === "clear" ? "btn-danger" : "btn-primary"
+                  }
+                  onClick={saveBulkAssign}
+                  disabled={
+                    bulkDates.length === 0 ||
+                    toSave === 0 ||
+                    (needDriver && !bulkDriverId)
+                  }
+                >
+                  {bulkStatus === "clear" ? "Clear" : "Apply to"} {toSave} day
+                  {toSave !== 1 ? "s" : ""}
+                </button>
+              </ModalFooter>
+            </Modal>
+          );
+        })()}
 
       {/* ── Context menu ── */}
       {contextMenu && (
