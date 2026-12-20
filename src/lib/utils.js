@@ -156,6 +156,41 @@ export const routeForNumber = (routes, num) => {
   return k ? (routes || []).find((r) => key(r.number) === k) : undefined;
 };
 
+// ── Route run days ───────────────────────────────────────────────────────────
+// A route's first and last run day (either can be empty = no limit). Dates are
+// "YYYY-MM-DD", so they compare as text.
+const dayKey = (d) =>
+  typeof d === "string" ? d.slice(0, 10) : d.toLocaleDateString("en-CA");
+
+/** True when the date is within the route's first and last run days */
+export const routeRunsOn = (route, date) => {
+  const k = dayKey(date);
+  return (
+    (!route?.firstRunDay || k >= route.firstRunDay) &&
+    (!route?.lastRunDay || k <= route.lastRunDay)
+  );
+};
+
+/** "Starts 12 Oct" / "Ends 20 Nov" / "Ended 20 Nov" for a route, or null */
+export const routeRunDatesLabel = (route, today = new Date()) => {
+  const t = dayKey(today);
+  const short = (k) => {
+    const d = new Date(`${k}T12:00:00`);
+    return d.toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      ...(k.slice(0, 4) !== t.slice(0, 4) ? { year: "numeric" } : {}),
+    });
+  };
+  if (route?.firstRunDay && route.firstRunDay > t)
+    return { kind: "starts", label: `Starts ${short(route.firstRunDay)}` };
+  if (route?.lastRunDay)
+    return route.lastRunDay < t
+      ? { kind: "ended", label: `Ended ${short(route.lastRunDay)}` }
+      : { kind: "ends", label: `Ends ${short(route.lastRunDay)}` };
+  return null;
+};
+
 // ── Allocation cost helpers ──────────────────────────────────────────────────
 // Total cost of a single allocation across all staff
 export const getAllocTotalCost = (a) => {

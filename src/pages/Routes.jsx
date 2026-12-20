@@ -14,6 +14,7 @@ import {
   MONTHS_SHORT,
   pickStaff,
   staffLabel,
+  routeRunDatesLabel,
 } from "../lib/utils";
 import { calcAllocation, routeMonthRecords } from "../lib/allocationCalc";
 import DocumentUploader from "../components/DocumentUploader";
@@ -38,7 +39,8 @@ const EMPTY = {
   operationalDays: [1, 2, 3, 4, 5],
   clientId: "",
 
-  bookedOn: "",
+  firstRunDay: "",
+  lastRunDay: "",
   splitStaff: false,
   pmDriverId: "",
   pmPaId: "",
@@ -265,6 +267,14 @@ export default function Routes() {
       toast.error(
         `Route number ${form.number} already exists (${duplicate.name}). Please use a different number.`,
       );
+      return;
+    }
+    if (
+      form.firstRunDay &&
+      form.lastRunDay &&
+      form.lastRunDay < form.firstRunDay
+    ) {
+      toast.error("The last run day is before the first run day.");
       return;
     }
     if (!form.primaryDriverId) {
@@ -639,12 +649,13 @@ export default function Routes() {
                           {r.school ? ` · ${r.school}` : ""}
                         </p>
                       </div>
-                      <div className="flex-shrink-0">
+                      <div className="flex-shrink-0 flex flex-col items-end gap-1">
                         {r.suspended ? (
                           <Badge type="partial" label="Suspended" />
                         ) : (
                           <Badge type={r.active ? "active" : "inactive"} />
                         )}
+                        <RunDates route={r} />
                       </div>
                     </div>
                     <div className="mt-2 space-y-0.5 text-xs text-gray-600 dark:text-gray-400">
@@ -741,6 +752,9 @@ export default function Routes() {
                             <NoteCount type="route" item={r} />
                           </p>
                           <p className="muted">{r.name}</p>
+                          <div className="mt-1">
+                            <RunDates route={r} />
+                          </div>
                         </td>
                         <td className="td font-mono text-xs text-gray-500 dark:text-gray-400">
                           {r.poNumber || "—"}
@@ -906,14 +920,26 @@ export default function Routes() {
               </FormField>
 
               <FormField
-                label="Booked on"
-                hint="Date the council booked this contract (e.g. contract or first PO date)"
+                label="First run day"
+                hint="Attendance can't be marked before this. Leave empty if it ran all month."
               >
                 <input
                   className="input"
                   type="date"
-                  value={form.bookedOn || ""}
-                  onChange={f("bookedOn")}
+                  value={form.firstRunDay || ""}
+                  onChange={f("firstRunDay")}
+                />
+              </FormField>
+              <FormField
+                label="Last run day"
+                hint="Only if the route has ended or is ending. Leave empty otherwise."
+              >
+                <input
+                  className="input"
+                  type="date"
+                  value={form.lastRunDay || ""}
+                  min={form.firstRunDay || undefined}
+                  onChange={f("lastRunDay")}
                 />
               </FormField>
             </FormGrid>
@@ -1740,5 +1766,25 @@ export default function Routes() {
         </Modal>
       )}
     </div>
+  );
+}
+
+// "Starts 12 Oct" / "Ends 20 Nov" / "Ended 20 Nov" under the route's status
+function RunDates({ route }) {
+  const d = routeRunDatesLabel(route);
+  if (!d) return null;
+  const style = {
+    starts:
+      "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-900/30 dark:text-blue-300 dark:border-blue-800",
+    ends: "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-900/30 dark:text-amber-300 dark:border-amber-800",
+    ended:
+      "bg-gray-100 text-gray-600 border-gray-200 dark:bg-gray-800 dark:text-gray-400 dark:border-gray-700",
+  }[d.kind];
+  return (
+    <span
+      className={`inline-block whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] ${style}`}
+    >
+      {d.label}
+    </span>
   );
 }

@@ -1819,3 +1819,22 @@ where table_schema = 'public'
   and column_default is null
   and column_name not in ('id')
 order by table_name, column_name;
+
+-- ============================================================
+-- 32. UPDATE 2026-12-20 — Route first and last run days
+-- "Booked on" becomes "First run day". Attendance only allows days between
+-- the first and last run day (either can be empty = no limit).
+-- booked_on is copied across and kept until it's dropped later.
+
+alter table public.routes add column if not exists first_run_day date;
+alter table public.routes add column if not exists last_run_day date;
+
+update public.routes
+   set first_run_day = booked_on
+ where first_run_day is null and booked_on is not null;
+
+-- Check: routes with any of these dates set
+select number, name, booked_on, first_run_day, last_run_day
+  from public.routes
+ where booked_on is not null or first_run_day is not null or last_run_day is not null
+ order by number;

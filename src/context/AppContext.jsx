@@ -61,7 +61,9 @@ const routeFromDb = (r) => ({
   documents: r.documents || [],
   clientId: r.client_id || null,
 
-  bookedOn: r.booked_on || "",
+  // First and last day the route runs — empty = no limit
+  firstRunDay: r.first_run_day || "",
+  lastRunDay: r.last_run_day || "",
   // Different regular staff for the PM half, each half with its own pay
   splitStaff: r.split_staff || false,
   pmDriverId: r.pm_driver_id || "",
@@ -93,7 +95,8 @@ const routeToDb = (r, uid) => ({
   documents: r.documents || [],
   client_id: r.clientId || null,
 
-  booked_on: r.bookedOn || null,
+  first_run_day: r.firstRunDay || null,
+  last_run_day: r.lastRunDay || null,
   split_staff: !!r.splitStaff,
   pm_driver_id: r.splitStaff ? r.pmDriverId || null : null,
   pm_pa_id: r.splitStaff ? r.pmPaId || null : null,
