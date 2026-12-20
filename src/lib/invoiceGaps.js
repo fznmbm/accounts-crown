@@ -12,7 +12,7 @@
 //  - A hold (no PO, PO expired, rate change, WSCC query…) stops a month
 //    counting as missed until it's released.
 
-import { cleanNum } from "./utils";
+import { cleanNum, routeRunsOn, routeRunsInMonth } from "./utils";
 
 export const HOLD_REASONS = {
   no_po: "No PO yet",
@@ -65,11 +65,14 @@ export function getInvoiceGaps({
   // Days run per route per month, and each route's first register month
   const daysByKey = new Map();
   const firstByRoute = new Map();
+  const routeById = new Map(routes.map((r) => [r.id, r]));
   attendance.forEach((a) => {
     const p = pk(a.year, a.month);
     if (!firstByRoute.has(a.routeId) || p < firstByRoute.get(a.routeId))
       firstByRoute.set(a.routeId, p);
     if (a.status === "no_run") return;
+    // Days outside the route's first/last run day aren't billable
+    if (!routeRunsOn(routeById.get(a.routeId), a.date)) return;
     const k = `${a.routeId}|${a.year}|${a.month}`;
     daysByKey.set(k, (daysByKey.get(k) || 0) + (Number(a.daysValue ?? 1) || 0));
   });
@@ -131,6 +134,7 @@ export function getInvoiceGaps({
         route.active &&
         !route.suspended &&
         month !== 7 &&
+        routeRunsInMonth(route, month, year) &&
         first !== undefined &&
         pk(year, month) >= first
       )

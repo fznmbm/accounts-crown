@@ -20,6 +20,8 @@ import {
   pickStaff,
   staffLabel,
   clientLabelOf,
+  routeRunsOn,
+  routeRunsInMonth,
 } from "../lib/utils";
 import {
   calcAllocation,
@@ -187,7 +189,11 @@ export default function Attendance() {
 
   const showConfirm = useConfirm();
 
-  const activeRoutes = routes.filter((r) => r.active && !r.suspended);
+  // Routes that run in this month — one that starts later or has ended
+  // doesn't get a column
+  const activeRoutes = routes.filter(
+    (r) => r.active && !r.suspended && routeRunsInMonth(r, month, year),
+  );
   const workingDays = getWorkingDays(month, year, activeRoutes);
   const drivers = staff.filter(
     (s) => s.type === "driver" || s.type === "driver_pa",
@@ -221,8 +227,28 @@ export default function Attendance() {
     if (!route) return false;
     const opDays = route.operationalDays || [1, 2, 3, 4, 5];
     const dow = (date instanceof Date ? date : new Date(date)).getDay();
-    return !opDays.includes(dow);
+    // Days before the first run day or after the last count as not running
+    return !opDays.includes(dow) || !routeRunsOn(route, dateKey(date));
   };
+  // Outside the route's first/last run days: "Not started" or "Ended"
+  const offRun = (date, route) =>
+    routeRunsOn(route, dateKey(date))
+      ? null
+      : route.firstRunDay && dateKey(date) < route.firstRunDay
+        ? "Not started"
+        : "Ended";
+  const runDay = (k) =>
+    new Date(k).toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  const offRunText = (route) =>
+    route.firstRunDay && route.lastRunDay
+      ? `Route ${route.number} runs ${runDay(route.firstRunDay)} – ${runDay(route.lastRunDay)}.`
+      : route.firstRunDay
+        ? `Route ${route.number} starts on ${runDay(route.firstRunDay)}.`
+        : `Route ${route.number} ended on ${runDay(route.lastRunDay)}.`;
 
   const getHolidayLabel = (date) => {
     const key = dateKey(date);
@@ -436,6 +462,18 @@ export default function Attendance() {
   // Open cell editor
   const openCell = (date, route) => {
     const existing = getAtt(date, route.id);
+    // Nothing new before a route starts or after it ends — a day already
+    // marked there can still be opened to fix it
+    if (
+      !existing &&
+      offRun(date, route) &&
+      !attendance.some(
+        (a) => a.routeId === route.id && a.date === dateKey(date),
+      )
+    ) {
+      toast.info(offRunText(route));
+      return;
+    }
     const routePupils = pupils.filter(
       (p) => p.routeId === route.id && p.status === "active",
     );
@@ -1567,6 +1605,37 @@ export default function Attendance() {
     () => lostHolidayDays(attendance, holidays, month, year),
     [attendance, holidays, month, year],
   );
+  // Days marked before a route's first run day or after its last, by route
+  const offRunDays = useMemo(() => {
+    const byRoute = new Map();
+    attendance
+      .filter((a) => a.month === month && a.year === year)
+      .forEach((a) => {
+        const r = routes.find((x) => x.id === a.routeId);
+        if (!r || routeRunsOn(r, a.date)) return;
+        if (!byRoute.has(r.id)) byRoute.set(r.id, { route: r, recs: [] });
+        byRoute.get(r.id).recs.push(a);
+      });
+    return [...byRoute.values()];
+  }, [attendance, routes, month, year]);
+  const offRunCount = offRunDays.reduce((s, x) => s + x.recs.length, 0);
+  const clearOffRun = async () => {
+    const ok = await showConfirm({
+      title: `Clear ${offRunCount} day${offRunCount !== 1 ? "s" : ""}?`,
+      message:
+        "These days are outside the route's run days, so they're removed from the register. If the route really ran on them, change its first or last run day on Routes instead.",
+      type: "danger",
+      confirmLabel: "Clear them",
+    });
+    if (!ok) return;
+    const ids = offRunDays.flatMap((x) => x.recs.map((a) => a.id));
+    const saved = await setAttendance(
+      attendance.filter((a) => !ids.includes(a.id)),
+    );
+    if (!saved) return;
+    await deleteAttendanceRecords(ids);
+    toast.success(`${ids.length} day${ids.length !== 1 ? "s" : ""} cleared.`);
+  };
   // Puts route holidays into the Holiday Calendar for just those routes. A
   // date that already has an entry of the same type for other routes gets
   // these routes added to it.
@@ -1691,6 +1760,8 @@ export default function Attendance() {
         // Exclude records that fall on non-operational days
         const dow = new Date(a.date).getDay();
         if (!opDays.includes(dow)) return false;
+        // …and days outside the route's first/last run day
+        if (!routeRunsOn(r, a.date)) return false;
         return true;
       });
       totals[r.id] = records.reduce((s, a) => s + (a.daysValue ?? 1), 0);
@@ -1712,6 +1783,14 @@ export default function Attendance() {
         const dow = new Date(a.date).getDay();
         if (!opDays.includes(dow)) return false;
       }
+      // Not outside the route's first/last run day
+      if (
+        !routeRunsOn(
+          routes.find((r) => r.id === a.routeId),
+          a.date,
+        )
+      )
+        return false;
       return true;
     });
 
@@ -1760,6 +1839,14 @@ export default function Attendance() {
         const dow = new Date(a.date).getDay();
         if (!opDays.includes(dow)) return false;
       }
+      // Not outside the route's first/last run day
+      if (
+        !routeRunsOn(
+          routes.find((r) => r.id === a.routeId),
+          a.date,
+        )
+      )
+        return false;
       return true;
     });
 
@@ -2081,6 +2168,42 @@ export default function Attendance() {
                 </button>
                 <button className="btn-ghost text-sm" onClick={markLostAsRun}>
                   Mark as run
+                </button>
+              </div>
+            </div>
+          )}
+          {offRunCount > 0 && (
+            <div className="m-3 sm:m-4 rounded-xl border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-900/20 p-3 sm:p-4">
+              <p className="text-sm font-semibold text-red-900 dark:text-red-200">
+                ⚠ {offRunCount} day{offRunCount !== 1 ? "s are" : " is"} marked
+                outside the route&apos;s run days
+              </p>
+              <ul className="text-xs text-gray-700 dark:text-gray-300 mt-1 space-y-0.5">
+                {offRunDays.map(({ route, recs }) => (
+                  <li key={route.id}>
+                    {offRunText(route)} Marked on{" "}
+                    {recs
+                      .map((a) => a.date)
+                      .sort()
+                      .map((d) =>
+                        new Date(d).toLocaleDateString("en-GB", {
+                          day: "numeric",
+                          month: "short",
+                        }),
+                      )
+                      .join(", ")}
+                    .
+                  </li>
+                ))}
+              </ul>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                They aren&apos;t counted in allocations or invoices. Clear them,
+                or if the route really ran, change its first or last run day on
+                Routes.
+              </p>
+              <div className="flex flex-wrap gap-2 mt-2">
+                <button className="btn-secondary text-sm" onClick={clearOffRun}>
+                  Clear them
                 </button>
               </div>
             </div>
@@ -2421,12 +2544,33 @@ export default function Attendance() {
                                 </div>
                               );
                             })()
+                          ) : isNonOperational(day, route.id) &&
+                            offRun(day, route) &&
+                            att ? (
+                            // Marked outside the run days — open it to fix
+                            <button
+                              onClick={() => openCell(day, route)}
+                              title={`Marked outside the run days. ${offRunText(route)}`}
+                              className="w-full h-9 rounded-lg border-2 border-dashed border-red-400 dark:border-red-600 bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 text-[11px] font-semibold truncate px-1"
+                            >
+                              ⚠ {getCellLabel(att, route)}
+                            </button>
                           ) : isNonOperational(day, route.id) ? (
                             <div
-                              title="Non-operational day for this route"
+                              title={
+                                offRun(day, route)
+                                  ? offRunText(route)
+                                  : "Non-operational day for this route"
+                              }
                               className="w-full h-9 rounded-lg border text-xs font-semibold flex items-center justify-center bg-gray-200 dark:bg-gray-700 text-gray-400 dark:text-gray-500 border-gray-200 dark:border-gray-600 cursor-default select-none"
                             >
-                              —
+                              {offRun(day, route) ? (
+                                <span className="text-[10px] font-medium truncate px-1">
+                                  {offRun(day, route)}
+                                </span>
+                              ) : (
+                                "—"
+                              )}
                             </div>
                           ) : (
                             <button
@@ -3654,7 +3798,7 @@ export default function Attendance() {
                                     {isHoliday(d, r.id)
                                       ? HOL_LABEL[getHolidayType(d, r.id)] ||
                                         "Holiday"
-                                      : "Not run"}
+                                      : offRun(d, r) || "Not run"}
                                   </div>
                                 </div>
                               );

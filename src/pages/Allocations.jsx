@@ -22,6 +22,7 @@ import {
   isPaCover,
   pickStaff,
   staffLabel,
+  routeRunsOn,
 } from "../lib/utils";
 import {
   calcAllocation,
@@ -114,7 +115,7 @@ export default function Allocations() {
       )
         return false;
       const dow = new Date(a.date).getDay();
-      return opDays.includes(dow);
+      return opDays.includes(dow) && routeRunsOn(route, a.date);
     });
   };
 

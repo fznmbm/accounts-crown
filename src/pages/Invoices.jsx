@@ -22,6 +22,7 @@ import {
   liveInvoiceFor,
   isBeforeBooks,
   clientLabelOf,
+  routeRunsOn,
 } from "../lib/utils";
 // invoiceGenerator (HTML popup) removed — ZIP generation uses invoicePDFBlob exclusively
 //import { generateInvoicePDF } from "../lib/invoiceGenerator";
@@ -204,10 +205,20 @@ export default function Invoices() {
     return max > 0 ? String(max + 1) : "";
   };
 
+  // Days before a route's first run day or after its last don't count
+  const inRun = (a) =>
+    routeRunsOn(
+      routes.find((r) => r.id === a.routeId),
+      a.date,
+    );
   const getAttendanceDays = (routeId, month, year) =>
     attendance
       .filter(
-        (a) => a.routeId === routeId && a.month === month && a.year === year,
+        (a) =>
+          a.routeId === routeId &&
+          a.month === month &&
+          a.year === year &&
+          inRun(a),
       )
       .reduce((s, a) => s + (a.daysValue ?? 1), 0);
 
@@ -218,7 +229,8 @@ export default function Invoices() {
           a.routeId === routeId &&
           a.month === month &&
           a.year === year &&
-          a.date < cutoffDate,
+          a.date < cutoffDate &&
+          inRun(a),
       )
       .reduce((s, a) => s + (a.daysValue ?? 1), 0);
 
@@ -229,7 +241,8 @@ export default function Invoices() {
           a.routeId === routeId &&
           a.month === month &&
           a.year === year &&
-          a.date >= cutoffDate,
+          a.date >= cutoffDate &&
+          inRun(a),
       )
       .reduce((s, a) => s + (a.daysValue ?? 1), 0);
 
@@ -277,7 +290,8 @@ export default function Invoices() {
                 a.routeId === r.id &&
                 a.month === month &&
                 a.year === year &&
-                a.status !== "no_run",
+                a.status !== "no_run" &&
+                routeRunsOn(r, a.date),
             );
             let bandCount = 0;
             let stdCount = 0;

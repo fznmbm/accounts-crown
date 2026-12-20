@@ -5,6 +5,7 @@
 // invoice: days never marked, no-run days with no reason, runs on a holiday.
 
 import { routeMonthRecords } from "./allocationCalc";
+import { routeRunsOn } from "./utils";
 
 const iso = (y, m, d) =>
   `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
@@ -15,7 +16,7 @@ const short = (date) => String(Number(date.slice(8, 10)));
  * Returns { expected, run, noRun, issues } — expected = scheduled days less
  * holidays; run = days attendance counts for the invoice; issues = [{ kind,
  * text, dates }] with kind "missing" | "no_reason" | "holiday_run" |
- * "off_schedule".
+ * "off_schedule" | "off_run".
  */
 export function preInvoiceCheck({
   route,
@@ -38,7 +39,11 @@ export function preInvoiceCheck({
   const last = new Date(year, month + 1, 0).getDate();
   for (let d = 1; d <= last; d++) {
     const date = iso(year, month, d);
-    if (opDays.includes(new Date(year, month, d).getDay()))
+    // Only between the route's first and last run day
+    if (
+      opDays.includes(new Date(year, month, d).getDay()) &&
+      routeRunsOn(route, date)
+    )
       scheduled.push(date);
   }
   const expected = scheduled.filter((d) => !isHoliday(d));
@@ -73,10 +78,20 @@ export function preInvoiceCheck({
     `Recorded as run on ${holidayRun.length} holiday${holidayRun.length !== 1 ? "s" : ""} (${list(holidayRun)}) — check it really ran`,
     holidayRun,
   );
+  const offRun = recs
+    .filter((a) => a.status !== "no_run" && !routeRunsOn(route, a.date))
+    .map((a) => a.date);
+  push(
+    "off_run",
+    `Run recorded on ${offRun.length} day${offRun.length !== 1 ? "s" : ""} outside the route's run days (${list(offRun)}) — not counted. Clear them on Attendance, or change the route's first or last run day`,
+    offRun,
+  );
   const offSchedule = recs
     .filter(
       (a) =>
-        a.status !== "no_run" && !opDays.includes(new Date(a.date).getDay()),
+        a.status !== "no_run" &&
+        routeRunsOn(route, a.date) &&
+        !opDays.includes(new Date(a.date).getDay()),
     )
     .map((a) => a.date);
   push(

@@ -8,11 +8,13 @@
 //   updateAllocation()  bring an allocation up to date, keeping your rates,
 //                       extras and notes (only days and amounts change)
 
-import { uid, paDaysFromAttendance } from "./utils";
+import { uid, paDaysFromAttendance, routeRunsOn } from "./utils";
 
 const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
-/** Attendance records that count for a route in a month (run days only) */
+/** Attendance records that count for a route in a month (run days only —
+ *  not no-runs, not days the route doesn't operate, not before its first run
+ *  day or after its last) */
 export const routeMonthRecords = (attendance, route, month, year) => {
   const opDays = route.operationalDays || [1, 2, 3, 4, 5];
   return attendance.filter(
@@ -21,7 +23,8 @@ export const routeMonthRecords = (attendance, route, month, year) => {
       a.month === month &&
       a.year === year &&
       a.status !== "no_run" &&
-      opDays.includes(new Date(a.date).getDay()),
+      opDays.includes(new Date(a.date).getDay()) &&
+      routeRunsOn(route, a.date),
   );
 };
 

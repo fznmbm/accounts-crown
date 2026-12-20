@@ -171,6 +171,15 @@ export const routeRunsOn = (route, date) => {
   );
 };
 
+/** True when the route runs on at least one day of the month (month 0–11) */
+export const routeRunsInMonth = (route, month, year) => {
+  const mm = String(month + 1).padStart(2, "0");
+  return (
+    (!route?.firstRunDay || route.firstRunDay <= `${year}-${mm}-31`) &&
+    (!route?.lastRunDay || route.lastRunDay >= `${year}-${mm}-01`)
+  );
+};
+
 /** "Starts 12 Oct" / "Ends 20 Nov" / "Ended 20 Nov" for a route, or null */
 export const routeRunDatesLabel = (route, today = new Date()) => {
   const t = dayKey(today);
