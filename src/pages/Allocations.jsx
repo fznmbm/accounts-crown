@@ -1231,7 +1231,12 @@ export default function Allocations() {
                             <p className="text-sm text-gray-900 dark:text-gray-100">
                               {getStaffName(a.regularStaffId)}
                             </p>
-                            <p className="muted">{a.totalDays} total days</p>
+                            {/* The route's days, not this driver's — say whose */}
+                            <p className="muted">
+                              {a.regularDays === a.totalDays
+                                ? `All ${a.totalDays} days`
+                                : `${a.regularDays} of the route's ${a.totalDays} days`}
+                            </p>
                             {a.absenceReason && (
                               <p className="text-xs text-amber-600 dark:text-amber-400 mt-0.5">
                                 📋 {a.absenceReason}

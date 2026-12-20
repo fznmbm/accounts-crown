@@ -173,20 +173,30 @@ function calcBase({ route, records, staff = [], month, year }) {
   let regularAmount = r2(regular.days * regularRate);
   let rateNote = "";
   let hasRateSplit = false;
-  if (hasPayBands(route) && regular.driverId) {
-    // Rate bands: each day at the rate in force on it
+  // A price recorded on the day for the main driver is what they're paid.
+  // It happens when the route's own driver didn't run it that month: whoever
+  // did most days becomes the main driver, but on the register they're a
+  // cover with their own price (e.g. £105 on a £100 route).
+  const regularPrice = (a) =>
+    !a.isSplitRun && regular.driverId && a.driverId === regular.driverId
+      ? dayPrice(a, "driver")
+      : null;
+  const regularPriced = opRecords.some((a) => regularPrice(a) != null);
+  if ((hasPayBands(route) || regularPriced) && regular.driverId) {
+    // Each day at its recorded price, else the rate in force on it
     const byRate = new Map();
     opRecords.forEach((a) => {
       const d = regularShare(a);
       if (!d) return;
-      const rt = rateOn(route, a.date, "driver");
+      const p = regularPrice(a);
+      const rt = p != null ? r2(p / d) : rateOn(route, a.date, "driver");
       byRate.set(rt, (byRate.get(rt) || 0) + d);
     });
     regularAmount = r2([...byRate].reduce((s, [rt, d]) => s + rt * d, 0));
     if (byRate.size === 1) regularRate = [...byRate.keys()][0];
     else if (byRate.size > 1) {
       hasRateSplit = true;
-      rateNote = `Rate bands: ${[...byRate].map(([rt, d]) => `${d}d × £${rt}`).join(" + ")} = £${regularAmount}`;
+      rateNote = `${regularPriced ? "Day rates" : "Rate bands"}: ${[...byRate].map(([rt, d]) => `${d}d × £${rt}`).join(" + ")} = £${regularAmount}`;
     }
   } else if (
     dayBand &&
