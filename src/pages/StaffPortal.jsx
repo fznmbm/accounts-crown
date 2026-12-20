@@ -21,8 +21,19 @@ const MONTHS = [
   "November",
   "December",
 ];
-const currentMonth = () => new Date().getMonth();
-const currentYear = () => new Date().getFullYear();
+// The month a claim is most likely for: up to the 10th it's last month
+// (claims come in after the month ends), from the 11th this month
+const claimMonth = () => {
+  const d = new Date();
+  if (d.getDate() <= 10) d.setMonth(d.getMonth() - 1, 1);
+  return { month: d.getMonth(), year: d.getFullYear() };
+};
+const monthKey = (m, y) => `${y}-${String(m + 1).padStart(2, "0")}`;
+const shortDate = (k) =>
+  new Date(k.replace(/-/g, "/")).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+  });
 
 // Get Mon-Fri dates for a month
 function getMonthDays(month, year) {
@@ -98,8 +109,12 @@ export default function StaffPortal() {
   };
 
   // ── Form state ────────────────────────────────────────────────────────────
-  const [month, setMonth] = useState(currentMonth());
-  const [year, setYear] = useState(currentYear());
+  const [month, setMonth] = useState(() => claimMonth().month);
+  const [year, setYear] = useState(() => claimMonth().year);
+  // A month change waiting for the person to agree to clear other-month days
+  const [pendingMonth, setPendingMonth] = useState(null);
+  // Days taken off a sent-back claim because they weren't in its month
+  const [droppedDays, setDroppedDays] = useState([]);
   const [alreadySubmitted, setAlreadySubmitted] = useState(false);
   const [existingSubmission, setExistingSubmission] = useState(null);
 
@@ -114,6 +129,8 @@ export default function StaffPortal() {
   // Declaration
   const [periodFrom, setPeriodFrom] = useState("");
   const [periodTo, setPeriodTo] = useState("");
+  // Once they type a period themselves, it's no longer filled in for them
+  const [periodTouched, setPeriodTouched] = useState(false);
   const [signatureName, setSignatureName] = useState("");
   const [signatureDate, setSignatureDate] = useState(
     new Date().toISOString().split("T")[0],
@@ -176,31 +193,53 @@ export default function StaffPortal() {
       setAlreadySubmitted(!!data && data.status !== "recalled");
       // Sent back: start from their own previous claim (not our records), so
       // they only change the disputed days
+      setDroppedDays([]);
       if (data?.status === "recalled" && data.route_entries?.length) {
+        // Days that aren't in this month can't be seen or changed on the
+        // form, so they're taken off and the person is told which ones
+        const inMonth = (d) => !d || d.startsWith(monthKey(month, year));
+        const dropped = [
+          ...data.route_entries.flatMap((r) => [
+            ...(r.days || []),
+            ...(r.weekendDays || []),
+          ]),
+          ...(data.cover_entries || []),
+        ]
+          .map((d) => d.date)
+          .filter((d) => !inMonth(d))
+          .sort();
+        setDroppedDays(dropped);
         setRouteEntries(
           data.route_entries.map((r) => ({
             id: uid(),
             routeName: r.routeName || "",
             dayEntries: Object.fromEntries(
-              (r.days || []).map((d) => [d.date, String(d.amount)]),
+              (r.days || [])
+                .filter((d) => inMonth(d.date))
+                .map((d) => [d.date, String(d.amount)]),
             ),
-            weekendEntries: (r.weekendDays || []).map((d) => ({
-              id: uid(),
-              date: d.date,
-              amount: String(d.amount),
-            })),
+            weekendEntries: (r.weekendDays || [])
+              .filter((d) => inMonth(d.date))
+              .map((d) => ({
+                id: uid(),
+                date: d.date,
+                amount: String(d.amount),
+              })),
           })),
         );
         setCoverEntries(
-          (data.cover_entries || []).map((c) => ({
-            id: uid(),
-            date: c.date,
-            description: c.description || "",
-            amount: String(c.amount),
-          })),
+          (data.cover_entries || [])
+            .filter((c) => inMonth(c.date))
+            .map((c) => ({
+              id: uid(),
+              date: c.date,
+              description: c.description || "",
+              amount: String(c.amount),
+            })),
         );
         if (data.period_from) setPeriodFrom(data.period_from);
         if (data.period_to) setPeriodTo(data.period_to);
+        if (data.period_from || data.period_to) setPeriodTouched(true);
       }
     }
     checkSubmission();
@@ -313,6 +352,68 @@ export default function StaffPortal() {
   );
   const grandTotal = allRoutesTotal + coverTotal;
 
+  // ── Dates entered ─────────────────────────────────────────────────────────
+  // Every date on the claim: weekday grid, weekend/extra days and covers
+  const enteredDates = [
+    ...routeEntries.flatMap((r) => [
+      ...Object.keys(r.dayEntries),
+      ...r.weekendEntries.map((e) => e.date),
+    ]),
+    ...coverEntries.map((c) => c.date),
+  ]
+    .filter(Boolean)
+    .sort();
+  const notInMonth = (m, y) =>
+    enteredDates.filter((d) => !d.startsWith(monthKey(m, y)));
+
+  // The period of work follows the days entered until they change it
+  const firstDay = enteredDates[0] || "";
+  const lastDay = enteredDates[enteredDates.length - 1] || "";
+  useEffect(() => {
+    if (periodTouched) return;
+    setPeriodFrom(firstDay);
+    setPeriodTo(lastDay);
+  }, [firstDay, lastDay, periodTouched]);
+
+  // Changing month: days entered for another month would be sent hidden with
+  // the claim, so they're cleared — after asking if there are any
+  const changeMonth = (m, y) => {
+    const others = notInMonth(m, y);
+    if (others.length > 0) {
+      setPendingMonth({ month: m, year: y, count: others.length });
+      return;
+    }
+    applyMonth(m, y);
+  };
+  const applyMonth = (m, y) => {
+    const key = monthKey(m, y);
+    const keep = (d) => !d || d.startsWith(key);
+    setRouteEntries((p) =>
+      p.map((r) => ({
+        ...r,
+        dayEntries: Object.fromEntries(
+          Object.entries(r.dayEntries).filter(([d]) => keep(d)),
+        ),
+        weekendEntries: r.weekendEntries.filter((e) => keep(e.date)),
+      })),
+    );
+    setCoverEntries((p) => p.filter((c) => keep(c.date)));
+    setPeriodTouched(false);
+    setMonth(m);
+    setYear(y);
+    setAlreadySubmitted(false);
+    setPendingMonth(null);
+  };
+  const enteredMonthName = (() => {
+    const d = notInMonth(month, year)[0] || enteredDates[0];
+    return d
+      ? new Date(d.replace(/-/g, "/")).toLocaleDateString("en-GB", {
+          month: "long",
+          year: "numeric",
+        })
+      : "";
+  })();
+
   // ── Validation ────────────────────────────────────────────────────────────
   const validate = () => {
     if (routeEntries.some((r) => !r.routeName?.trim()))
@@ -329,8 +430,16 @@ export default function StaffPortal() {
       coverEntries.some((c) => !c.date || !c.description?.trim() || !c.amount)
     )
       return "Please complete all cover/extra entries.";
+    const wrong = notInMonth(month, year);
+    if (wrong.length > 0)
+      return `${wrong.map(shortDate).join(", ")} ${wrong.length === 1 ? "isn't" : "aren't"} in ${MONTHS[month]} ${year}. Remove ${wrong.length === 1 ? "it" : "them"}, or change the month you're claiming for.`;
     if (!periodFrom || !periodTo)
       return "Please enter the period of work dates.";
+    if (periodTo < periodFrom)
+      return "The period of work ends before it starts.";
+    const outside = enteredDates.filter((d) => d < periodFrom || d > periodTo);
+    if (outside.length > 0)
+      return `${outside.map(shortDate).join(", ")} ${outside.length === 1 ? "is" : "are"} outside your period of work (${shortDate(periodFrom)} – ${shortDate(periodTo)}). Change the period or the days.`;
     if (!declarationAgreed) return "Please agree to the declaration.";
     if (!signatureName?.trim()) return "Please enter your name as signature.";
     return null;
@@ -666,10 +775,7 @@ export default function StaffPortal() {
             <select
               className={inp}
               value={month}
-              onChange={(e) => {
-                setMonth(Number(e.target.value));
-                setAlreadySubmitted(false);
-              }}
+              onChange={(e) => changeMonth(Number(e.target.value), year)}
             >
               {MONTHS.map((m, i) => (
                 <option key={i} value={i}>
@@ -680,10 +786,7 @@ export default function StaffPortal() {
             <select
               className={inp}
               value={year}
-              onChange={(e) => {
-                setYear(Number(e.target.value));
-                setAlreadySubmitted(false);
-              }}
+              onChange={(e) => changeMonth(month, Number(e.target.value))}
             >
               {[2024, 2025, 2026, 2027, 2028].map((y) => (
                 <option key={y} value={y}>
@@ -692,6 +795,43 @@ export default function StaffPortal() {
               ))}
             </select>
           </div>
+          {pendingMonth && (
+            <div className="mt-3 p-3 bg-amber-900/30 border border-amber-700 rounded-lg text-sm text-amber-300">
+              <p>
+                You&apos;ve entered {pendingMonth.count} day
+                {pendingMonth.count !== 1 ? "s" : ""} in {enteredMonthName}.
+                Changing to {MONTHS[pendingMonth.month]} {pendingMonth.year}{" "}
+                clears {pendingMonth.count !== 1 ? "them" : "it"}.
+              </p>
+              <div className="flex flex-wrap gap-2 mt-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    applyMonth(pendingMonth.month, pendingMonth.year)
+                  }
+                  className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-sm font-medium"
+                >
+                  Change and clear
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPendingMonth(null)}
+                  className="px-3 py-1.5 rounded-lg border border-gray-600 text-gray-300 hover:bg-gray-700 text-sm"
+                >
+                  Keep {MONTHS[month]}
+                </button>
+              </div>
+            </div>
+          )}
+          {droppedDays.length > 0 && (
+            <div className="mt-3 p-3 bg-amber-900/30 border border-amber-700 rounded-lg text-sm text-amber-300">
+              {droppedDays.length} day{droppedDays.length !== 1 ? "s" : ""} on
+              your claim {droppedDays.length !== 1 ? "weren't" : "wasn't"} in{" "}
+              {MONTHS[month]} {year} ({droppedDays.map(shortDate).join(", ")})
+              and {droppedDays.length !== 1 ? "have" : "has"} been taken off.
+              Please enter the days you worked in {MONTHS[month]} below.
+            </div>
+          )}
           {alreadySubmitted && (
             <div className="mt-3 p-3 bg-amber-900/30 border border-amber-700 rounded-lg text-sm text-amber-400">
               ⚠ You have already submitted an invoice for {MONTHS[month]} {year}
@@ -894,6 +1034,8 @@ export default function StaffPortal() {
                               <input
                                 type="date"
                                 className={`${inpSm} flex-1`}
+                                min={`${monthKey(month, year)}-01`}
+                                max={`${monthKey(month, year)}-${new Date(year, month + 1, 0).getDate()}`}
                                 value={entry.date}
                                 onChange={(e) =>
                                   updateWeekendEntry(
@@ -983,6 +1125,8 @@ export default function StaffPortal() {
                         <input
                           type="date"
                           className={inpSm}
+                          min={`${monthKey(month, year)}-01`}
+                          max={`${monthKey(month, year)}-${new Date(year, month + 1, 0).getDate()}`}
                           value={c.date}
                           onChange={(e) =>
                             updateCover(c.id, "date", e.target.value)
@@ -1091,7 +1235,10 @@ export default function StaffPortal() {
                       type="date"
                       className={inp}
                       value={periodFrom}
-                      onChange={(e) => setPeriodFrom(e.target.value)}
+                      onChange={(e) => {
+                        setPeriodTouched(true);
+                        setPeriodFrom(e.target.value);
+                      }}
                     />
                   </div>
                   <div>
@@ -1102,7 +1249,10 @@ export default function StaffPortal() {
                       type="date"
                       className={inp}
                       value={periodTo}
-                      onChange={(e) => setPeriodTo(e.target.value)}
+                      onChange={(e) => {
+                        setPeriodTouched(true);
+                        setPeriodTo(e.target.value);
+                      }}
                     />
                   </div>
                 </div>
