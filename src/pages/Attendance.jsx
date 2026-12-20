@@ -160,6 +160,7 @@ export default function Attendance() {
   const [bulkPaId, setBulkPaId] = useState("__keep");
   const [bulkReason, setBulkReason] = useState("inset_day");
   const [bulkHolToCal, setBulkHolToCal] = useState(true);
+  const [bulkFrozen, setBulkFrozen] = useState(null);
   const [noRunOtherText, setNoRunOtherText] = useState("");
   // Day form: also put a holiday marked here into the Holiday Calendar
   const [holToCalendar, setHolToCalendar] = useState(true);
@@ -1168,12 +1169,21 @@ export default function Attendance() {
       return { date: d, existing, rec, kind };
     });
 
-  const saveBulkAssign = async () => {
-    if (!bulkRoute || bulkDates.length === 0) return;
+  // The window is held as it was while saving — otherwise the days show
+  // their new look for a moment before it closes
+  const applyBulkAssign = async () => {
+    if (!bulkRoute || bulkDates.length === 0 || bulkFrozen) return;
     if (bulkStatus !== "clear" && bulkStatus !== "no_run" && !bulkDriverId)
       return;
     const plan = bulkPlan();
-
+    setBulkFrozen(plan);
+    try {
+      await saveBulkAssign(plan);
+    } finally {
+      setBulkFrozen(null);
+    }
+  };
+  const saveBulkAssign = async (plan) => {
     if (bulkStatus === "clear") {
       const toClear = plan.filter((p) => p.kind === "clear");
       if (toClear.length === 0) {
@@ -3366,7 +3376,7 @@ export default function Attendance() {
         bulkRoute &&
         (() => {
           const r = bulkRoute;
-          const plan = bulkPlan();
+          const plan = bulkFrozen || bulkPlan();
           const planBy = Object.fromEntries(plan.map((p) => [p.date, p]));
           const count = (k) => plan.filter((p) => p.kind === k).length;
           const nNew = count("new");
@@ -3648,9 +3658,12 @@ export default function Attendance() {
                                   </div>
                                 </div>
                               );
-                            const att = getAtt(d, r.id);
-                            const on = bulkDates.includes(k);
                             const p = planBy[k];
+                            // From the plan, so it holds still while saving
+                            const att = p
+                              ? p.existing || null
+                              : getAtt(d, r.id);
+                            const on = bulkDates.includes(k);
                             const price = bulkPrice(att);
                             const paNm =
                               att && !att.isSplitRun && att.status !== "no_run"
@@ -3776,8 +3789,9 @@ export default function Attendance() {
                   className={
                     bulkStatus === "clear" ? "btn-danger" : "btn-primary"
                   }
-                  onClick={saveBulkAssign}
+                  onClick={applyBulkAssign}
                   disabled={
+                    !!bulkFrozen ||
                     bulkDates.length === 0 ||
                     toSave === 0 ||
                     (needDriver && !bulkDriverId)
