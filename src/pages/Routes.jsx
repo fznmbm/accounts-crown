@@ -1269,7 +1269,7 @@ export default function Routes() {
                   className="flex items-start gap-2 p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg"
                 >
                   <div
-                    className={`flex-1 grid grid-cols-2 gap-2 ${
+                    className={`flex-1 grid grid-cols-2 items-end gap-2 ${
                       !band.isAdditive && (form.primaryPAId || form.pmPaId)
                         ? "sm:grid-cols-5"
                         : "sm:grid-cols-3"
@@ -1319,7 +1319,9 @@ export default function Routes() {
                           rate
                         </span>
                         {band.isAdditive && (
-                          <span className="chip-green text-xs">+ Add-on</span>
+                          <span className="chip-green text-xs whitespace-nowrap shrink-0">
+                            + Add-on
+                          </span>
                         )}
                       </label>
                       {!band.isAdditive && (
@@ -1424,7 +1426,7 @@ export default function Routes() {
                       )}
                     </div>
                     <div>
-                      <label className="label mb-1">Contract rate (£)</label>
+                      <label className="label mb-1">Contract (£)</label>
                       <input
                         className="input text-sm"
                         type="number"
@@ -1442,7 +1444,7 @@ export default function Routes() {
                       />
                     </div>
                     <div>
-                      <label className="label mb-1">Driver rate (£)</label>
+                      <label className="label mb-1">Driver pay (£)</label>
                       <input
                         className="input text-sm"
                         type="number"
@@ -1489,7 +1491,7 @@ export default function Routes() {
                     )}
                     {!band.isAdditive && (form.primaryPAId || form.pmPaId) && (
                       <div>
-                        <label className="label mb-1">PA rate (£)</label>
+                        <label className="label mb-1">PA pay (£)</label>
                         <input
                           className="input text-sm"
                           type="number"
