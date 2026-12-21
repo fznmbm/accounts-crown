@@ -269,6 +269,17 @@ export default function Routes() {
       );
       return;
     }
+    // A band that replaces the rates needs a start date or weekdays —
+    // without either it's never used (pay or invoices)
+    const vague = (form.rateBands || []).find(
+      (b) => !b.isAdditive && !b.effectiveFrom && !b.dayOfWeek?.length,
+    );
+    if (vague) {
+      toast.error(
+        `Band "${vague.description || "untitled"}" needs an "Effective from" date or the days it applies on. For new rates every day, change the route's rates instead.`,
+      );
+      return;
+    }
     if (
       form.firstRunDay &&
       form.lastRunDay &&
@@ -1232,6 +1243,7 @@ export default function Routes() {
                           id: Date.now(),
                           description: "",
                           wsccRate: "",
+                          wsccPaRate: "",
                           driverRate: "",
                           paRate: "",
                         },
@@ -1259,7 +1271,7 @@ export default function Routes() {
                   <div
                     className={`flex-1 grid grid-cols-2 gap-2 ${
                       !band.isAdditive && (form.primaryPAId || form.pmPaId)
-                        ? "sm:grid-cols-4"
+                        ? "sm:grid-cols-5"
                         : "sm:grid-cols-3"
                     }`}
                   >
@@ -1339,7 +1351,7 @@ export default function Routes() {
                           <span className="text-xs text-gray-400 dark:text-gray-500">
                             {band.effectiveFrom
                               ? "Rate applies from this date onwards"
-                              : "Leave blank — rate applies the whole month"}
+                              : "Or leave blank and pick the days below"}
                           </span>
                         </div>
                       )}
@@ -1348,64 +1360,62 @@ export default function Routes() {
                           <p className="text-xs text-gray-500 dark:text-gray-400">
                             Applies on days{" "}
                             <span className="text-gray-400 dark:text-gray-500 font-normal">
-                              (select which days use this rate — leave blank if
-                              all days)
+                              (the days this rate is used, every month)
                             </span>
                           </p>
                           <div className="flex gap-1.5 flex-wrap">
-                            {[
-                              { label: "Mon", value: 1 },
-                              { label: "Tue", value: 2 },
-                              { label: "Wed", value: 3 },
-                              { label: "Thu", value: 4 },
-                              { label: "Fri", value: 5 },
-                            ].map((d) => {
-                              const active = (band.dayOfWeek || []).includes(
-                                d.value,
-                              );
-                              return (
-                                <button
-                                  key={d.value}
-                                  type="button"
-                                  onClick={() =>
-                                    setForm((p) => ({
-                                      ...p,
-                                      rateBands: p.rateBands.map((b, j) =>
-                                        j === i
-                                          ? {
-                                              ...b,
-                                              dayOfWeek: active
-                                                ? (b.dayOfWeek || []).filter(
-                                                    (x) => x !== d.value,
-                                                  )
-                                                : [
-                                                    ...(b.dayOfWeek || []),
-                                                    d.value,
-                                                  ].sort(),
-                                            }
-                                          : b,
-                                      ),
-                                    }))
-                                  }
-                                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
-                                    active
-                                      ? "bg-blue-600 text-white"
-                                      : "bg-gray-100 dark:bg-gray-700 text-gray-400 dark:text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-600"
-                                  }`}
-                                >
-                                  {d.label}
-                                </button>
-                              );
-                            })}
+                            {/* Only the days the route runs */}
+                            {[1, 2, 3, 4, 5, 6, 0]
+                              .filter((v) =>
+                                (
+                                  form.operationalDays || [1, 2, 3, 4, 5]
+                                ).includes(v),
+                              )
+                              .map((v) => ({ label: DAY_SHORT[v], value: v }))
+                              .map((d) => {
+                                const active = (band.dayOfWeek || []).includes(
+                                  d.value,
+                                );
+                                return (
+                                  <button
+                                    key={d.value}
+                                    type="button"
+                                    onClick={() =>
+                                      setForm((p) => ({
+                                        ...p,
+                                        rateBands: p.rateBands.map((b, j) =>
+                                          j === i
+                                            ? {
+                                                ...b,
+                                                dayOfWeek: active
+                                                  ? (b.dayOfWeek || []).filter(
+                                                      (x) => x !== d.value,
+                                                    )
+                                                  : [
+                                                      ...(b.dayOfWeek || []),
+                                                      d.value,
+                                                    ].sort(),
+                                              }
+                                            : b,
+                                        ),
+                                      }))
+                                    }
+                                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                                      active
+                                        ? "bg-blue-600 text-white"
+                                        : "bg-gray-100 dark:bg-gray-700 text-gray-400 dark:text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-600"
+                                    }`}
+                                  >
+                                    {d.label}
+                                  </button>
+                                );
+                              })}
                           </div>
                           {(band.dayOfWeek || []).length > 0 && (
                             <p className="text-xs text-blue-600 dark:text-blue-400">
                               ✓ System will auto-calculate pay split for{" "}
                               {(band.dayOfWeek || [])
-                                .map(
-                                  (d) =>
-                                    ["", "Mon", "Tue", "Wed", "Thu", "Fri"][d],
-                                )
+                                .map((d) => DAY_SHORT[d])
                                 .join(" & ")}{" "}
                               days
                             </p>
@@ -1453,6 +1463,32 @@ export default function Routes() {
                     </div>
                     {!band.isAdditive && (form.primaryPAId || form.pmPaId) && (
                       <div>
+                        <label className="label mb-1">PA contract (£)</label>
+                        <input
+                          className="input text-sm"
+                          type="number"
+                          step="0.01"
+                          placeholder={
+                            form.paDailyRate
+                              ? `Same (${form.paDailyRate})`
+                              : "Same"
+                          }
+                          value={band.wsccPaRate ?? ""}
+                          onChange={(e) =>
+                            setForm((p) => ({
+                              ...p,
+                              rateBands: p.rateBands.map((b, j) =>
+                                j === i
+                                  ? { ...b, wsccPaRate: e.target.value }
+                                  : b,
+                              ),
+                            }))
+                          }
+                        />
+                      </div>
+                    )}
+                    {!band.isAdditive && (form.primaryPAId || form.pmPaId) && (
+                      <div>
                         <label className="label mb-1">PA rate (£)</label>
                         <input
                           className="input text-sm"
@@ -1478,13 +1514,16 @@ export default function Routes() {
                         <p className="text-xs text-gray-500 dark:text-gray-400">
                           Margin
                         </p>
-                        <p className="text-sm font-semibold text-green-700 dark:text-green-400">
-                          {band.wsccRate && band.driverRate
-                            ? fmt(
-                                Number(band.wsccRate) - Number(band.driverRate),
-                              )
-                            : "—"}
-                        </p>
+                        {(() => {
+                          const m = bandMargin(band, form);
+                          return (
+                            <p
+                              className={`text-sm font-semibold ${m != null && m < 0 ? "text-red-600 dark:text-red-400" : "text-green-700 dark:text-green-400"}`}
+                            >
+                              {m == null ? "—" : fmt(m)}
+                            </p>
+                          );
+                        })()}
                       </div>
                     </div>
                   </div>
@@ -1787,4 +1826,25 @@ function RunDates({ route }) {
       {d.label}
     </span>
   );
+}
+
+const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+// A band's margin a day: what the client pays (driver + PA) less what you
+// pay (driver + PA). Empty band fields mean "same as the route". An extra
+// (additive) band is just its own charge less its own pay.
+function bandMargin(band, route) {
+  const n = (v) =>
+    v === "" || v == null || isNaN(Number(v)) ? null : Number(v);
+  if (band.isAdditive)
+    return n(band.wsccRate) != null && n(band.driverRate) != null
+      ? n(band.wsccRate) - n(band.driverRate)
+      : null;
+  const contract = n(band.wsccRate);
+  if (contract == null) return null;
+  const hasPA = !!(route.primaryPAId || route.pmPaId);
+  const driverPay = n(band.driverRate) ?? n(route.driverDailyRate) ?? 0;
+  const paIn = hasPA ? (n(band.wsccPaRate) ?? n(route.paDailyRate) ?? 0) : 0;
+  const paOut = hasPA ? (n(band.paRate) ?? n(route.paPayRate) ?? 0) : 0;
+  return contract + paIn - driverPay - paOut;
 }

@@ -26,7 +26,11 @@ import {
 } from "../lib/utils";
 // invoiceGenerator (HTML popup) removed — ZIP generation uses invoicePDFBlob exclusively
 //import { generateInvoicePDF } from "../lib/invoiceGenerator";
-import { generateInvoicePDFBlob, buildLines } from "../lib/invoicePDFBlob";
+import {
+  generateInvoicePDFBlob,
+  buildLines,
+  paLines,
+} from "../lib/invoicePDFBlob";
 import {
   invoicesToRevise,
   withChecked,
@@ -2212,11 +2216,13 @@ export default function Invoices() {
                       .filter((b) => !b.isAdditive)
                       .reduce((s, b) => s + (Number(bands[b.id]) || 0), 0);
                     daysWorked = stdDays + bandDays;
-                    const paAmount = r.primaryPAId
-                      ? Math.round(
-                          daysWorked * Number(r.paDailyRate || 0) * 100,
-                        ) / 100
-                      : 0;
+                    // PA days, at a band's own PA rate where it has one
+                    const paAmount = paLines({
+                      route: r,
+                      bands,
+                      standardDays: stdDays,
+                      daysWorked,
+                    }).reduce((s, l) => s + l.amount, 0);
                     netTotal =
                       Math.round((stdAmount + bandAmount + paAmount) * 100) /
                       100;
@@ -2224,11 +2230,12 @@ export default function Invoices() {
                   } else {
                     daysWorked = Number(genDays[r.id] || 0);
                     unitPrice = Number(r.dailyRate);
-                    const paAmount = r.primaryPAId
-                      ? Math.round(
-                          daysWorked * Number(r.paDailyRate || 0) * 100,
-                        ) / 100
-                      : 0;
+                    const paAmount = paLines({
+                      route: r,
+                      bands: {},
+                      standardDays: 0,
+                      daysWorked,
+                    }).reduce((s, l) => s + l.amount, 0);
                     netTotal =
                       Math.round(daysWorked * unitPrice * 100) / 100 + paAmount;
                   }

@@ -86,19 +86,55 @@ export function buildLines({ route, bands, notes, standardDays, daysWorked }) {
     ];
   }
 
-  // PA line — add when route has a PA assigned with a WSCC rate
+  lines.push(...paLines({ route, bands, standardDays, daysWorked }));
+  return lines;
+}
+
+/**
+ * The PA lines of an invoice. Every day at the route's PA contract rate,
+ * except days on a band that has its own PA contract rate (wsccPaRate).
+ * Used for the invoice's lines and its total, so they always agree.
+ */
+export function paLines({ route, bands, standardDays, daysWorked }) {
+  if (!route?.primaryPAId) return [];
+  const n = (v) =>
+    v === "" || v == null || isNaN(Number(v)) ? null : Number(v);
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const base = Number(route.paDailyRate || 0);
   const totalQty =
     Number(daysWorked) > 0 ? Number(daysWorked) : Number(standardDays);
-  if (route.primaryPAId && Number(route.paDailyRate || 0) > 0 && totalQty > 0) {
-    lines.push({
-      description: "PA",
-      qty: totalQty,
-      unitPrice: Number(route.paDailyRate),
-      amount: Math.round(totalQty * Number(route.paDailyRate) * 100) / 100,
+  const usesBands =
+    bands && Object.keys(bands).length > 0 && route.rateBands?.length > 0;
+  const own = usesBands
+    ? route.rateBands.filter(
+        (b) =>
+          !b.isAdditive &&
+          Number(bands[b.id]) > 0 &&
+          n(b.wsccPaRate) != null &&
+          n(b.wsccPaRate) !== base,
+      )
+    : [];
+  const restQty = totalQty - own.reduce((s, b) => s + Number(bands[b.id]), 0);
+  const out = [];
+  if (base > 0 && restQty > 0)
+    out.push({
+      description: own.length ? "PA — standard" : "PA",
+      qty: restQty,
+      unitPrice: base,
+      amount: r2(restQty * base),
     });
-  }
-
-  return lines;
+  own.forEach((b) => {
+    const rate = n(b.wsccPaRate);
+    const qty = Number(bands[b.id]);
+    if (rate > 0)
+      out.push({
+        description: `PA — ${b.description}`,
+        qty,
+        unitPrice: rate,
+        amount: r2(qty * rate),
+      });
+  });
+  return out;
 }
 
 // ── Main export ───────────────────────────────────────────────────────────────
