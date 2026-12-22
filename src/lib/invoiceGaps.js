@@ -13,6 +13,7 @@
 //    counting as missed until it's released.
 
 import { cleanNum, routeRunsOn, routeRunsInMonth } from "./utils";
+import { invoiceRouteDays } from "./invoiceLines";
 
 export const HOLD_REASONS = {
   no_po: "No PO yet",
@@ -61,6 +62,19 @@ export function getInvoiceGaps({
   invoices
     .filter((i) => i.type !== "credit_note" && !i.isRevised)
     .forEach((i) => invByKey.set(key(i.routeNumber, i.year, i.month), i));
+  // An invoice with lines for other routes too (several routes on one
+  // invoice) counts as their invoice — unless they have their own
+  invoices
+    .filter((i) => i.type !== "credit_note" && !i.isRevised)
+    .forEach((i) =>
+      invoiceRouteDays(i, routes)
+        .filter((x) => !x.own)
+        .forEach((x) => {
+          const k = key(x.routeNumber, i.year, i.month);
+          if (!invByKey.has(k))
+            invByKey.set(k, { ...i, sharedWith: i.routeNumber });
+        }),
+    );
 
   // Days run per route per month, and each route's first register month
   const daysByKey = new Map();

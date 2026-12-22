@@ -39,6 +39,7 @@ import {
 } from "../lib/invoiceCheck";
 import { preInvoiceCheck } from "../lib/preInvoiceCheck";
 import { generateCreditNotePDFBlob } from "../lib/invoicePDFBlob";
+import { lineKind, lineRouteNumber, otherRoutes } from "../lib/invoiceLines";
 import JSZip from "jszip";
 import InvoiceGrid from "../components/InvoiceGrid";
 import NotesBanner from "../components/NotesBanner";
@@ -1571,7 +1572,11 @@ export default function Invoices() {
                           {renderTags(inv)}
                         </div>
                         <p className="text-sm text-gray-700 dark:text-gray-300">
-                          Route {cleanNum(inv.routeNumber)} · {inv.routeName}
+                          Route {cleanNum(inv.routeNumber)}
+                          {otherRoutes(inv, routes).map(
+                            (rn) => ` + ${cleanNum(rn)}`,
+                          )}{" "}
+                          · {inv.routeName}
                         </p>
                         <p className="muted">
                           {MONTHS_SHORT[inv.month]} {inv.year}
@@ -1655,6 +1660,9 @@ export default function Invoices() {
                           <td className="td">
                             <p className="text-sm text-gray-900 dark:text-gray-100">
                               Route {cleanNum(inv.routeNumber)}
+                              {otherRoutes(inv, routes).map(
+                                (rn) => ` + ${cleanNum(rn)}`,
+                              )}
                             </p>
                             <p className="muted">{inv.routeName}</p>
                             {inv.notes && (
@@ -2602,17 +2610,75 @@ export default function Invoices() {
                 <p className="font-medium text-gray-600 dark:text-gray-300">
                   Invoice lines
                 </p>
-                {form.lines.map((l, j) => (
-                  <div
-                    key={j}
-                    className="flex justify-between gap-3 text-gray-600 dark:text-gray-400"
-                  >
-                    <span className="min-w-0 truncate">{l.description}</span>
-                    <span className="flex-shrink-0">
-                      {l.qty} × {fmt(l.unitPrice)} = {fmt(l.amount)}
-                    </span>
-                  </div>
-                ))}
+                <p className="text-gray-500 dark:text-gray-400">
+                  Each line&apos;s route and kind are worked out from its
+                  description — change them if they&apos;re wrong. Only
+                  &quot;Days&quot; lines count as days worked.
+                </p>
+                {form.lines.map((l, j) => {
+                  const setLine = (k, v) =>
+                    setForm((p) => ({
+                      ...p,
+                      lines: p.lines.map((x, i) =>
+                        i === j ? { ...x, [k]: v } : x,
+                      ),
+                    }));
+                  const rn = lineRouteNumber(l, form, routes);
+                  return (
+                    <div
+                      key={j}
+                      className="border-t border-gray-100 dark:border-gray-700/60 pt-1.5"
+                    >
+                      <div className="flex justify-between gap-3 text-gray-600 dark:text-gray-400">
+                        <span className="min-w-0 truncate">
+                          {l.description}
+                        </span>
+                        <span className="flex-shrink-0">
+                          {l.qty} × {fmt(l.unitPrice)} = {fmt(l.amount)}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-2 mt-1">
+                        <select
+                          className="input py-1 text-xs w-full sm:w-auto sm:max-w-[18rem] min-w-0"
+                          aria-label="Route"
+                          value={cleanNum(rn)}
+                          onChange={(e) =>
+                            setLine(
+                              "routeNumber",
+                              routes.find(
+                                (r) => cleanNum(r.number) === e.target.value,
+                              )?.number || e.target.value,
+                            )
+                          }
+                        >
+                          {!routes.some(
+                            (r) => cleanNum(r.number) === cleanNum(rn),
+                          ) && (
+                            <option value={cleanNum(rn)}>
+                              Route {cleanNum(rn)}
+                            </option>
+                          )}
+                          {routes.map((r) => (
+                            <option key={r.id} value={cleanNum(r.number)}>
+                              Route {cleanNum(r.number)}
+                              {r.name ? ` · ${r.name}` : ""}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          className="input py-1 text-xs w-auto"
+                          aria-label="Kind"
+                          value={lineKind(l)}
+                          onChange={(e) => setLine("kind", e.target.value)}
+                        >
+                          <option value="days">Days</option>
+                          <option value="pa">PA</option>
+                          <option value="extra">Extra (no days)</option>
+                        </select>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             ) : (
               isMultiLine(form) && (

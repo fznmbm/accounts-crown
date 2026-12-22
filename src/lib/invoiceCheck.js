@@ -8,6 +8,7 @@
 
 import { calcAllocation, routeMonthRecords } from "./allocationCalc";
 import { cleanNum } from "./utils";
+import { invoiceRouteDays } from "./invoiceLines";
 
 // "Mark as checked" is kept in the invoice's notes, tied to the recorded
 // days it was accepted for, so a later change to attendance flags it again:
@@ -68,17 +69,23 @@ export function invoicesToRevise({
       i.type !== "credit_note" &&
       (month == null || (i.month === month && i.year === year)),
   );
-  // One check per route and month (two invoices for one route add up)
+  // One check per route and month (two invoices for one route add up). An
+  // invoice with lines for several routes counts towards each of them.
   const groups = new Map();
   live.forEach((inv) => {
-    const k = `${cleanNum(inv.routeNumber)}|${inv.year}|${inv.month}`;
-    groups.set(k, [...(groups.get(k) || []), inv]);
+    invoiceRouteDays(inv, routes).forEach(({ routeNumber, days }) => {
+      const k = `${cleanNum(routeNumber)}|${inv.year}|${inv.month}`;
+      const g = groups.get(k) || { routeNumber, invs: [], days: 0 };
+      g.invs.push(inv);
+      g.days += days;
+      groups.set(k, g);
+    });
   });
   const out = [];
-  groups.forEach((invs) => {
+  groups.forEach(({ routeNumber, invs, days }) => {
     const first = invs[0];
     const route = routes.find(
-      (r) => cleanNum(r.number) === cleanNum(first.routeNumber),
+      (r) => cleanNum(r.number) === cleanNum(routeNumber),
     );
     if (!route) return;
     const records = attendance.filter(
@@ -96,7 +103,7 @@ export function invoicesToRevise({
       year: first.year,
     });
     const recorded = calc?.totalDays || 0;
-    const invoiced = invs.reduce((s, i) => s + (Number(i.daysWorked) || 0), 0);
+    const invoiced = Math.round(days * 100) / 100;
     if (Math.abs(invoiced - recorded) < 0.001) return;
     // Checked and accepted for exactly these recorded days
     if (invs.some((i) => checkedDays(i) === recorded)) return;

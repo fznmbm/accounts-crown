@@ -401,6 +401,13 @@ export default function InvoiceGrid({
                     {fmt(cell.invoice.total)}
                     {cell.invoice.paidAmount > 0 &&
                       ` · received ${fmt(cell.invoice.paidAmount)}`}
+                    {cell.invoice.sharedWith && (
+                      <span className="block text-xs text-gray-500 dark:text-gray-400">
+                        On the same invoice as Route{" "}
+                        {cleanNum(cell.invoice.sharedWith)} — the total is for
+                        both.
+                      </span>
+                    )}
                   </p>
                 )}
                 {cell.status === "no_register" && (
