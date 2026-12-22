@@ -36,10 +36,20 @@ import {
   withChecked,
   linesChecked,
   withLinesChecked,
+  coveredMonth,
+  withCovers,
+  nextMonthOf,
+  coveredDays,
+  endsIn,
 } from "../lib/invoiceCheck";
 import { preInvoiceCheck } from "../lib/preInvoiceCheck";
 import { generateCreditNotePDFBlob } from "../lib/invoicePDFBlob";
-import { lineKind, lineRouteNumber, otherRoutes } from "../lib/invoiceLines";
+import {
+  lineKind,
+  lineRouteNumber,
+  otherRoutes,
+  invoiceRouteDays,
+} from "../lib/invoiceLines";
 import JSZip from "jszip";
 import InvoiceGrid from "../components/InvoiceGrid";
 import NotesBanner from "../components/NotesBanner";
@@ -118,8 +128,8 @@ export default function Invoices() {
   } = useApp();
   // Invoices whose days no longer match attendance (revise, credit or check)
   const toRevise = useMemo(
-    () => invoicesToRevise({ invoices, routes, attendance, staff }),
-    [invoices, routes, attendance, staff],
+    () => invoicesToRevise({ invoices, routes, attendance, staff, holidays }),
+    [invoices, routes, attendance, staff, holidays],
   );
   const reviseIds = new Set(
     toRevise.flatMap((x) => x.invoices.map((i) => i.id)),
@@ -190,6 +200,9 @@ export default function Invoices() {
   });
   const [showCreditNotes, setShowCreditNotes] = useState(false);
   const [genNotes, setGenNotes] = useState({});
+  // Routes whose next-month days (up to their last run day) are being added
+  // to this month's invoice: { routeId: days added }
+  const [genCover, setGenCover] = useState({});
   const [genRecipientId, setGenRecipientId] = useState("");
   const [generating, setGenerating] = useState(false);
 
@@ -570,6 +583,12 @@ export default function Invoices() {
       }
     }
     const { receivedDate, ...formFields } = form;
+    // "Also covers next month" always means the month after this invoice's
+    if (coveredMonth(formFields))
+      formFields.notes = withCovers(
+        formFields.notes,
+        nextMonthOf(form.month, form.year),
+      );
     const record = {
       id: editing?.id || uid(),
       ...formFields,
@@ -982,6 +1001,7 @@ export default function Invoices() {
     setGenRate(rateFor(route.id, month, year));
     setGenDays(days);
     setGenBandDays(bandDays);
+    setGenCover({});
     setGenNotes({});
     setShowGen(true);
   };
@@ -1074,6 +1094,7 @@ export default function Invoices() {
                 setGenFocusId(null);
                 setGenDays(days);
                 setGenBandDays(bandDays);
+                setGenCover({});
                 setGenNotes({});
                 setShowGen(true);
               }}
@@ -1737,6 +1758,7 @@ export default function Invoices() {
                     setGenFocusId(null);
                     setGenDays(days);
                     setGenBandDays(bandDays);
+                    setGenCover({});
                   }}
                 >
                   Show all routes
@@ -1867,6 +1889,7 @@ export default function Invoices() {
                     );
                     setGenDays(days);
                     setGenBandDays(bandDays);
+                    setGenCover({});
                   }}
                 >
                   {MONTHS.map((m, i) => (
@@ -1892,6 +1915,7 @@ export default function Invoices() {
                     );
                     setGenDays(days);
                     setGenBandDays(bandDays);
+                    setGenCover({});
                   }}
                 >
                   {YEARS.map((y) => (
@@ -1973,8 +1997,23 @@ export default function Invoices() {
                             });
                             const days = Number(genDays[r.id]) || 0;
                             const noBands = !r.rateBands?.length;
+                            // Next month's days added on purpose aren't a mismatch
                             const differs =
-                              noBands && days > 0 && days !== c.run;
+                              noBands &&
+                              days > 0 &&
+                              days - (genCover[r.id] || 0) !== c.run;
+                            // The route ends next month: offer its days up
+                            // to the last run day on this invoice
+                            const nx = nextMonthOf(genMonth, genYear);
+                            const nxKey = `${nx.year}-${String(nx.month + 1).padStart(2, "0")}`;
+                            const coverN = r.lastRunDay?.startsWith(nxKey)
+                              ? coveredDays({
+                                  route: r,
+                                  attendance,
+                                  holidays,
+                                  ...nx,
+                                })
+                              : 0;
                             return (
                               <div className="text-xs mt-1 space-y-0.5">
                                 <p className="text-gray-500 dark:text-gray-400">
@@ -1995,6 +2034,49 @@ export default function Invoices() {
                                     ⚠ {i.text}
                                   </p>
                                 ))}
+                                {coverN > 0 && (
+                                  <label className="flex items-start gap-2 mt-1 p-2 rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-200 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      className="mt-0.5"
+                                      checked={!!genCover[r.id]}
+                                      onChange={(e) => {
+                                        const on = e.target.checked;
+                                        const add = on ? coverN : 0;
+                                        const was = genCover[r.id] || 0;
+                                        setGenDays((p) => ({
+                                          ...p,
+                                          [r.id]: String(
+                                            Math.max(
+                                              0,
+                                              (Number(p[r.id]) || 0) -
+                                                was +
+                                                add,
+                                            ),
+                                          ),
+                                        }));
+                                        setGenCover((p) => ({
+                                          ...p,
+                                          [r.id]: add,
+                                        }));
+                                      }}
+                                    />
+                                    <span>
+                                      Route ends on{" "}
+                                      {new Date(
+                                        r.lastRunDay.replace(/-/g, "/"),
+                                      ).toLocaleDateString("en-GB", {
+                                        day: "numeric",
+                                        month: "short",
+                                      })}
+                                      . Include 1–
+                                      {Number(r.lastRunDay.slice(8, 10))}{" "}
+                                      {MONTHS[nx.month].slice(0, 3)} ({coverN}{" "}
+                                      day{coverN !== 1 ? "s" : ""}) on this
+                                      invoice?
+                                    </span>
+                                  </label>
+                                )}
                               </div>
                             );
                           })()}
@@ -2290,7 +2372,13 @@ export default function Invoices() {
                     status: "unpaid",
                     paidAmount: 0,
                     fileName: "",
-                    notes: genNotes[r.id] || "",
+                    // Marked when next month's days were added (route ending)
+                    notes: genCover[r.id]
+                      ? withCovers(
+                          genNotes[r.id] || "",
+                          nextMonthOf(genMonth, genYear),
+                        )
+                      : genNotes[r.id] || "",
                     isRevised: false,
                     revisedBy: null,
                     revisionNote: "",
@@ -2775,6 +2863,67 @@ export default function Invoices() {
                 </FormField>
               )}
             </FormGrid>
+            {form.type !== "credit_note" &&
+              (() => {
+                const nx = nextMonthOf(form.month, form.year);
+                const name = `${MONTHS[nx.month]} ${nx.year}`;
+                const on = !!coveredMonth(form);
+                // The invoice's routes that end next month — the ones whose
+                // days can be on this invoice
+                const ending = invoiceRouteDays(form, routes)
+                  .map((x) =>
+                    routes.find(
+                      (r) => cleanNum(r.number) === cleanNum(x.routeNumber),
+                    ),
+                  )
+                  .filter((r) => endsIn(r, nx.month, nx.year));
+                return (
+                  <label className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      checked={on}
+                      onChange={(e) =>
+                        setForm((p) => ({
+                          ...p,
+                          notes: withCovers(
+                            p.notes,
+                            e.target.checked ? nx : null,
+                          ),
+                        }))
+                      }
+                    />
+                    <span>
+                      Also covers {name} days
+                      <span className="block text-xs text-gray-500 dark:text-gray-400">
+                        For a route that ends part-way through {name} and was
+                        invoiced up to its last run day here.
+                      </span>
+                      {on &&
+                        (ending.length ? (
+                          <span className="block text-xs text-blue-700 dark:text-blue-300">
+                            {ending
+                              .map(
+                                (r) =>
+                                  `Route ${cleanNum(r.number)} (ends ${new Date(
+                                    r.lastRunDay.replace(/-/g, "/"),
+                                  ).toLocaleDateString("en-GB", {
+                                    day: "numeric",
+                                    month: "short",
+                                  })}): ${coveredDays({ route: r, attendance, holidays, ...nx })} days`,
+                              )
+                              .join(" · ")}
+                          </span>
+                        ) : (
+                          <span className="block text-xs text-amber-700 dark:text-amber-400">
+                            None of this invoice&apos;s routes ends in {name} —
+                            set the route&apos;s last run day on Routes first.
+                          </span>
+                        ))}
+                    </span>
+                  </label>
+                );
+              })()}
             {undatedFor(form) > 0.005 && (
               <FormField
                 label={`Date received (${fmt(undatedFor(form))})`}

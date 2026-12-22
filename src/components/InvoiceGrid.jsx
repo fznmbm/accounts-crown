@@ -408,6 +408,13 @@ export default function InvoiceGrid({
                         both.
                       </span>
                     )}
+                    {cell.invoice.coveredFrom && (
+                      <span className="block text-xs text-gray-500 dark:text-gray-400">
+                        These days are on the{" "}
+                        {MONTHS[cell.invoice.coveredFrom.month]}{" "}
+                        {cell.invoice.coveredFrom.year} invoice.
+                      </span>
+                    )}
                   </p>
                 )}
                 {cell.status === "no_register" && (

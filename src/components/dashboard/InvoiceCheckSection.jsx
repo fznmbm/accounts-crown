@@ -3,8 +3,8 @@ import { invoicesToRevise } from "../../lib/invoiceCheck";
 import { MONTHS_SHORT, cleanNum } from "../../lib/utils";
 
 // WSCC invoices whose days no longer match attendance (any month)
-const getList = ({ invoices, routes, attendance, staff }) =>
-  invoicesToRevise({ invoices, routes, attendance, staff });
+const getList = ({ invoices, routes, attendance, staff, holidays }) =>
+  invoicesToRevise({ invoices, routes, attendance, staff, holidays });
 
 /** One line for the "hidden but urgent" strip, or null */
 export function urgent(ctx) {

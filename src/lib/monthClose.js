@@ -300,6 +300,7 @@ export function getMonthClose({
     routes,
     attendance,
     staff,
+    holidays,
     month: m,
     year: y,
   }).forEach((x) =>

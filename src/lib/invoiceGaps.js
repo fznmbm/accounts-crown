@@ -14,6 +14,7 @@
 
 import { cleanNum, routeRunsOn, routeRunsInMonth } from "./utils";
 import { invoiceRouteDays } from "./invoiceLines";
+import { coveredMonth, endsIn } from "./invoiceCheck";
 
 export const HOLD_REASONS = {
   no_po: "No PO yet",
@@ -75,6 +76,26 @@ export function getInvoiceGaps({
             invByKey.set(k, { ...i, sharedWith: i.routeNumber });
         }),
     );
+  // An invoice that also covers next month's days counts as that month's
+  // invoice for each of its routes that ends then — unless it has its own
+  invoices
+    .filter((i) => i.type !== "credit_note" && !i.isRevised)
+    .forEach((i) => {
+      const c = coveredMonth(i);
+      if (!c) return;
+      invoiceRouteDays(i, routes).forEach((x) => {
+        const route = routes.find(
+          (r) => cleanNum(r.number) === cleanNum(x.routeNumber),
+        );
+        if (!endsIn(route, c.month, c.year)) return;
+        const k = key(x.routeNumber, c.year, c.month);
+        if (!invByKey.has(k))
+          invByKey.set(k, {
+            ...i,
+            coveredFrom: { month: i.month, year: i.year },
+          });
+      });
+    });
 
   // Days run per route per month, and each route's first register month
   const daysByKey = new Map();
