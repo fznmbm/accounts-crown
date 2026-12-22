@@ -200,7 +200,7 @@ export function invoicesToRevise({
     // Checked and accepted for exactly these recorded days
     if (invs.some((i) => checkedDays(i) === recorded)) return;
     out.push({ invoice: first, invoices: invs, route, invoiced, recorded });
-  };);
+  });
   return out.sort(
     (a, b) =>
       a.invoice.year - b.invoice.year ||
