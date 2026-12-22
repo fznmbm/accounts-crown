@@ -41,6 +41,8 @@ const EMPTY = {
 
   firstRunDay: "",
   lastRunDay: "",
+  splitFromId: "",
+  splitDate: "",
   splitStaff: false,
   pmDriverId: "",
   pmPaId: "",
@@ -71,6 +73,7 @@ export default function Routes() {
     allocations = [],
     setAllocations,
     attendance = [],
+    setAttendance,
     monthCloses = [],
     invoices = [],
     pupils = [],
@@ -135,6 +138,127 @@ export default function Routes() {
   const close = () => {
     setShowModal(false);
     setEditing(null);
+    setSplitOf(null);
+  };
+
+  // ── Split a route ─────────────────────────────────────────────────────────
+  // The council splits one route into two from a date (e.g. two schools on
+  // one run become two runs). The original keeps its number and history; the
+  // new route is added with the split date as its first run day. The form is
+  // the Add route form, filled in from the original.
+  const [splitOf, setSplitOf] = useState(null);
+  const [splitForm, setSplitForm] = useState({});
+  const openSplit = (r) => {
+    const keep = (v) => (v == null || v === 0 ? "" : v);
+    setForm({
+      ...EMPTY,
+      school: r.school || "",
+      poNumber: r.poNumber || "",
+      clientId: r.clientId || "",
+      primaryDriverId: r.primaryDriverId || "",
+      primaryPAId: r.primaryPAId || "",
+      dailyRate: keep(r.dailyRate),
+      driverDailyRate: keep(r.driverDailyRate),
+      paDailyRate: keep(r.paDailyRate),
+      paPayRate: keep(r.paPayRate),
+      operationalDays: r.operationalDays || [1, 2, 3, 4, 5],
+      splitStaff: r.splitStaff || false,
+      pmDriverId: r.pmDriverId || "",
+      pmPaId: r.pmPaId || "",
+      amDriverRate: r.amDriverRate ?? "",
+      pmDriverRate: r.pmDriverRate ?? "",
+      amPaRate: r.amPaRate ?? "",
+      pmPaRate: r.pmPaRate ?? "",
+      lastRunDay: r.lastRunDay || "",
+    });
+    setSplitForm({
+      date: "",
+      dailyRate: keep(r.dailyRate),
+      driverDailyRate: keep(r.driverDailyRate),
+      paDailyRate: keep(r.paDailyRate),
+      paPayRate: keep(r.paPayRate),
+      lastRunDay: r.lastRunDay || "",
+    });
+    setEditing(null);
+    setSplitOf(r);
+    setShowModal(true);
+  };
+  const sf = (k) => (e) => {
+    const v = e.target.value;
+    setSplitForm((p) => ({ ...p, [k]: v }));
+    // The split date is the new route's first run day
+    if (k === "date") setForm((p) => ({ ...p, firstRunDay: v }));
+  };
+  const shortDay = (k) =>
+    new Date(`${k}T12:00:00`).toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+    });
+  // The original route after a split: a rate band from the split date when
+  // its rates change, and its last run day when it stops
+  const splitUpdate = (orig, sp) => {
+    const n = (v) => (v === "" || v == null ? 0 : Number(v) || 0);
+    const changed =
+      n(sp.dailyRate) !== n(orig.dailyRate) ||
+      n(sp.driverDailyRate) !== n(orig.driverDailyRate) ||
+      (orig.primaryPAId &&
+        (n(sp.paDailyRate) !== n(orig.paDailyRate) ||
+          n(sp.paPayRate) !== n(orig.paPayRate)));
+    // No band if it stops before the split date anyway
+    const runsAfter = !sp.lastRunDay || sp.lastRunDay >= sp.date;
+    const band =
+      changed && runsAfter
+        ? {
+            id: Date.now(),
+            description: `From ${shortDay(sp.date)} (split)`,
+            isAdditive: false,
+            effectiveFrom: sp.date,
+            dayOfWeek: [],
+            wsccRate: n(sp.dailyRate),
+            driverRate: n(sp.driverDailyRate),
+            ...(orig.primaryPAId
+              ? { wsccPaRate: n(sp.paDailyRate), paRate: n(sp.paPayRate) }
+              : {}),
+          }
+        : null;
+    return {
+      ...orig,
+      rateBands: [...(orig.rateBands || []), ...(band ? [band] : [])],
+      lastRunDay: sp.lastRunDay || orig.lastRunDay || "",
+    };
+  };
+  // Days already marked on the original after it stopped belong to the new
+  // route (the run carried on under the new number) — offer to move them
+  const offerMoveDays = async (orig, added) => {
+    if (!orig.lastRunDay) return;
+    const recs = attendance.filter(
+      (a) =>
+        a.routeId === orig.id &&
+        a.date > orig.lastRunDay &&
+        a.date >= added.firstRunDay,
+    );
+    if (!recs.length) return;
+    const first = recs.map((a) => a.date).sort()[0];
+    const ok = await showConfirm({
+      title: `Move ${recs.length} day${recs.length !== 1 ? "s" : ""} to Route ${added.number}?`,
+      message: `Route ${cleanNum(orig.number)} has ${recs.length} day${recs.length !== 1 ? "s" : ""} marked after its last run day (from ${shortDay(first)}). If that work was Route ${added.number}'s, move ${recs.length !== 1 ? "them" : "it"} there — drivers, PAs and prices stay as they are. Allocations for those months will need updating.`,
+      type: "info",
+      confirmLabel: "Move them",
+      cancelLabel: "Leave them",
+    });
+    if (!ok) return;
+    const ids = new Set(recs.map((a) => a.id));
+    const saved = await setAttendance(
+      attendance.map((a) =>
+        ids.has(a.id)
+          ? { ...a, routeId: added.id, routeNumber: added.number }
+          : a,
+      ),
+    );
+    if (saved)
+      toast.success(
+        `${recs.length} day${recs.length !== 1 ? "s" : ""} moved to Route ${added.number}.`,
+      );
   };
   const f = (k) => (e) => setForm((p) => ({ ...p, [k]: e.target.value }));
 
@@ -269,6 +393,29 @@ export default function Routes() {
       );
       return;
     }
+    if (splitOf) {
+      const d = splitForm.date;
+      if (!d) {
+        toast.error("Enter the split date — the new route's first run day.");
+        return;
+      }
+      if (splitOf.firstRunDay && d <= splitOf.firstRunDay) {
+        toast.error(
+          `The split date must be after Route ${cleanNum(splitOf.number)}'s first run day.`,
+        );
+        return;
+      }
+      if (
+        splitForm.lastRunDay &&
+        splitOf.firstRunDay &&
+        splitForm.lastRunDay < splitOf.firstRunDay
+      ) {
+        toast.error(
+          `Route ${cleanNum(splitOf.number)}'s last run day is before its first run day.`,
+        );
+        return;
+      }
+    }
     // A band that replaces the rates needs a start date or weekdays —
     // without either it's never used (pay or invoices)
     const vague = (form.rateBands || []).find(
@@ -344,10 +491,23 @@ export default function Routes() {
         ? routes.find((r) => r.id === editing.id)?.poNumber || ""
         : (form.poNumber || "").trim(),
     };
+    if (splitOf) {
+      record.splitFromId = splitOf.id;
+      record.splitDate = splitForm.date;
+      record.firstRunDay = splitForm.date;
+    }
+    // The original route on a split: its new rates from the split date (a
+    // rate band) and its last run day, if it stops
+    const splitOriginal = splitOf ? splitUpdate(splitOf, splitForm) : null;
     const saved = await setRoutes(
       editing
         ? routes.map((r) => (r.id === editing.id ? record : r))
-        : [...routes, record],
+        : [
+            ...routes.map((r) =>
+              splitOriginal && r.id === splitOriginal.id ? splitOriginal : r,
+            ),
+            record,
+          ],
     );
     if (!saved) return; // save failed — keep the form open (P0-11f)
     // A PO typed when adding a route starts its PO history
@@ -366,8 +526,15 @@ export default function Routes() {
         },
       ]);
     }
-    toast.success(editing ? "Route updated." : "Route saved.");
+    toast.success(
+      splitOf
+        ? `Route ${record.number} added, split from Route ${cleanNum(splitOf.number)} on ${shortDay(splitForm.date)}.`
+        : editing
+          ? "Route updated."
+          : "Route saved.",
+    );
     close();
+    if (splitOriginal) await offerMoveDays(splitOriginal, record);
     if (editing) await offerRateUpdate(editing, record);
     // A new rate may mean held months can now be invoiced (a new PO is
     // offered from PO history)
@@ -581,6 +748,13 @@ export default function Routes() {
         Children
       </button>
       <button
+        className="btn-ghost text-teal-600 dark:text-teal-400"
+        title="The council split this route into two from a date"
+        onClick={() => openSplit(r)}
+      >
+        Split
+      </button>
+      <button
         className="btn-ghost text-red-500 dark:text-red-400 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-900/20"
         onClick={() => del(r.id)}
       >
@@ -667,6 +841,7 @@ export default function Routes() {
                           <Badge type={r.active ? "active" : "inactive"} />
                         )}
                         <RunDates route={r} />
+                        <SplitNote route={r} routes={routes} />
                       </div>
                     </div>
                     <div className="mt-2 space-y-0.5 text-xs text-gray-600 dark:text-gray-400">
@@ -763,8 +938,9 @@ export default function Routes() {
                             <NoteCount type="route" item={r} />
                           </p>
                           <p className="muted">{r.name}</p>
-                          <div className="mt-1">
+                          <div className="mt-1 flex flex-wrap gap-1">
                             <RunDates route={r} />
+                            <SplitNote route={r} routes={routes} />
                           </div>
                         </td>
                         <td className="td font-mono text-xs text-gray-500 dark:text-gray-400">
@@ -846,11 +1022,86 @@ export default function Routes() {
 
       {showModal && (
         <Modal
-          title={editing ? "Edit route" : "Add route"}
+          title={
+            splitOf
+              ? `Split Route ${cleanNum(splitOf.number)} — new route`
+              : editing
+                ? "Edit route"
+                : "Add route"
+          }
           onClose={close}
           size="lg"
         >
           <div className="space-y-4">
+            {splitOf && (
+              <div className="rounded-xl border border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-900/20 p-3 sm:p-4 space-y-3">
+                <p className="text-sm text-teal-900 dark:text-teal-200">
+                  Route {cleanNum(splitOf.number)} keeps its number and history.
+                  The new route below starts on the split date — it&apos;s
+                  filled in from Route {cleanNum(splitOf.number)}, so change
+                  what&apos;s different (number, name, school, PO, rates,
+                  staff).
+                </p>
+                <FormGrid cols={2}>
+                  <FormField
+                    label="Split date *"
+                    hint="The new route's first run day"
+                  >
+                    <input
+                      className="input"
+                      type="date"
+                      value={splitForm.date}
+                      onChange={sf("date")}
+                    />
+                  </FormField>
+                  <FormField
+                    label={`Route ${cleanNum(splitOf.number)}'s last run day`}
+                    hint="Only if it stops. Leave empty if it carries on."
+                  >
+                    <input
+                      className="input"
+                      type="date"
+                      value={splitForm.lastRunDay}
+                      onChange={sf("lastRunDay")}
+                    />
+                  </FormField>
+                </FormGrid>
+                <div>
+                  <p className="label mb-1">
+                    Route {cleanNum(splitOf.number)}&apos;s rates from the split
+                    date
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 items-end gap-2">
+                    {[
+                      ["dailyRate", "Contract (£)"],
+                      ["driverDailyRate", "Driver pay (£)"],
+                      ...(splitOf.primaryPAId
+                        ? [
+                            ["paDailyRate", "PA contract (£)"],
+                            ["paPayRate", "PA pay (£)"],
+                          ]
+                        : []),
+                    ].map(([k, l]) => (
+                      <div key={k}>
+                        <label className="label mb-1">{l}</label>
+                        <input
+                          className="input text-sm"
+                          type="number"
+                          step="0.01"
+                          value={splitForm[k]}
+                          onChange={sf(k)}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <p className="muted text-xs mt-1">
+                    Leave as they are if they don&apos;t change. A change is
+                    added to Route {cleanNum(splitOf.number)} as a rate band
+                    from the split date.
+                  </p>
+                </div>
+              </div>
+            )}
             <FormGrid cols={2}>
               <FormField label="Route number *">
                 <input
@@ -932,13 +1183,18 @@ export default function Routes() {
 
               <FormField
                 label="First run day"
-                hint="Attendance can't be marked before this. Leave empty if it ran all month."
+                hint={
+                  splitOf
+                    ? "The split date above."
+                    : "Attendance can't be marked before this. Leave empty if it ran all month."
+                }
               >
                 <input
                   className="input"
                   type="date"
                   value={form.firstRunDay || ""}
                   onChange={f("firstRunDay")}
+                  disabled={!!splitOf}
                 />
               </FormField>
               <FormField
@@ -1849,4 +2105,35 @@ function bandMargin(band, route) {
   const paIn = hasPA ? (n(band.wsccPaRate) ?? n(route.paDailyRate) ?? 0) : 0;
   const paOut = hasPA ? (n(band.paRate) ?? n(route.paPayRate) ?? 0) : 0;
   return contract + paIn - driverPay - paOut;
+}
+
+// "Split from 3474 · 5 Nov" on a route made by a split, and "Split into
+// 3474A · 5 Nov" on the route it came from
+function SplitNote({ route, routes }) {
+  const day = (k) =>
+    new Date(`${k}T12:00:00`).toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+    });
+  const from = route.splitFromId
+    ? routes.find((r) => r.id === route.splitFromId)
+    : null;
+  const into = routes.filter((r) => r.splitFromId === route.id);
+  if (!from && !into.length) return null;
+  const cls =
+    "inline-block whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-900/30 dark:text-teal-300 dark:border-teal-800";
+  return (
+    <>
+      {from && (
+        <span className={cls}>
+          Split from {from.number} · {day(route.splitDate)}
+        </span>
+      )}
+      {into.map((r) => (
+        <span key={r.id} className={cls}>
+          Split into {r.number} · {day(r.splitDate)}
+        </span>
+      ))}
+    </>
+  );
 }

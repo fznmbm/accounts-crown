@@ -64,6 +64,9 @@ const routeFromDb = (r) => ({
   // First and last day the route runs — empty = no limit
   firstRunDay: r.first_run_day || "",
   lastRunDay: r.last_run_day || "",
+  // Made by splitting another route: which one, and from when
+  splitFromId: r.split_from_id || "",
+  splitDate: r.split_date || "",
   // Different regular staff for the PM half, each half with its own pay
   splitStaff: r.split_staff || false,
   pmDriverId: r.pm_driver_id || "",
@@ -97,6 +100,8 @@ const routeToDb = (r, uid) => ({
 
   first_run_day: r.firstRunDay || null,
   last_run_day: r.lastRunDay || null,
+  split_from_id: r.splitFromId || null,
+  split_date: r.splitDate || null,
   split_staff: !!r.splitStaff,
   pm_driver_id: r.splitStaff ? r.pmDriverId || null : null,
   pm_pa_id: r.splitStaff ? r.pmPaId || null : null,

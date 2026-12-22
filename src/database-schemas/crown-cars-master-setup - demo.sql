@@ -1993,3 +1993,16 @@ select number, name, booked_on, first_run_day, last_run_day
   from public.routes
  where booked_on is not null or first_run_day is not null or last_run_day is not null
  order by number;
+
+ -- ============================================================
+-- 33. UPDATE 2026-12-22 — Route splits
+-- A route made by splitting another (council splits one run into two from a
+-- date) remembers which route it came from and when.
+
+alter table public.routes add column if not exists split_from_id text;
+alter table public.routes add column if not exists split_date date;
+
+-- Check
+select column_name, data_type from information_schema.columns
+ where table_schema = 'public' and table_name = 'routes'
+   and column_name in ('split_from_id', 'split_date');
