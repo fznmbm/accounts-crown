@@ -33,6 +33,8 @@ import {
   applyRouteRates,
   withRatesKept,
 } from "../lib/allocationCalc";
+import { invoiceRouteDays } from "../lib/invoiceLines";
+import { coveredMonth, coveredDays } from "../lib/invoiceCheck";
 
 const sumDays = (list) =>
   (list || []).reduce((s, c) => s + (Number(c.days) || 0), 0);
@@ -78,6 +80,7 @@ export default function Allocations() {
     staff,
     invoices,
     attendance,
+    holidays = [],
     submissions = [],
     payments = [],
   } = useApp();
@@ -666,14 +669,21 @@ export default function Allocations() {
   // Days check — driver and PA days must add up to the days run, and match
   // the WSCC invoice when there is one
   const getDaysWarning = (a) => {
-    const inv = invoices.find(
-      (x) =>
-        !x.isRevised &&
-        x.type !== "credit_note" &&
-        cleanNum(x.routeNumber) === cleanNum(a.routeNumber) &&
-        x.month === a.month &&
-        x.year === a.year,
-    );
+    // This route's days on the month's invoices — including its lines on an
+    // invoice shared with another route
+    const invDays = invoices
+      .filter(
+        (x) =>
+          !x.isRevised &&
+          x.type !== "credit_note" &&
+          x.month === a.month &&
+          x.year === a.year,
+      )
+      .flatMap((x) =>
+        invoiceRouteDays(x, routes)
+          .filter((r) => cleanNum(r.routeNumber) === cleanNum(a.routeNumber))
+          .map((r) => ({ inv: x, days: r.days })),
+      );
     const driverCovers = (a.coverEntries || []).filter((c) => !isPaCover(c));
     const paCovers = (a.coverEntries || []).filter(isPaCover);
     const coverTotal =
@@ -688,8 +698,20 @@ export default function Allocations() {
       if (paTotal !== a.totalDays)
         return `PA days (${paTotal}) don't match total (${a.totalDays})`;
     }
-    if (inv?.daysWorked && Number(inv.daysWorked) !== a.totalDays)
-      return `Invoice has ${inv.daysWorked} days but allocation has ${a.totalDays}`;
+    if (invDays.length) {
+      const invoiced = invDays.reduce((s, d) => s + d.days, 0);
+      // Next month's days the invoice also covers (a route ending then)
+      const cover = invDays.map((d) => coveredMonth(d.inv)).find(Boolean);
+      const route = routes.find(
+        (r) => cleanNum(r.number) === cleanNum(a.routeNumber),
+      );
+      const next =
+        cover && route
+          ? coveredDays({ route, attendance, holidays, ...cover })
+          : 0;
+      if (invoiced > 0 && Math.abs(invoiced - (a.totalDays + next)) > 0.001)
+        return `Invoice has ${invoiced} days but allocation has ${a.totalDays}${next ? ` (+${next} next month)` : ""}`;
+    }
     return null;
   };
 
