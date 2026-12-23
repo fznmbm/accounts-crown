@@ -424,11 +424,12 @@ export default function Attendance() {
       day: "numeric",
       month: "short",
     });
-  /** The covers / external people on a day whose pay is asked for */
-  const payItems = (f) => {
-    if (!f || f.status === "no_run") return [];
-    const r = routes.find((x) => x.id === f.routeId) || {};
-    // The rates in force on this day (rate bands included, a moved one too)
+  /**
+   * The route-rate price for each pay key on a day (driver / pa whole-day,
+   * amDriver / pmDriver / amPa / pmPa halves) — rate bands included, a
+   * moved one too
+   */
+  const dayDefaults = (r, f) => {
     const day = bandDay(r, f);
     const dRate = rateOn(r, day, "driver");
     const pRate = rateOn(r, day, "pa");
@@ -441,11 +442,17 @@ export default function Attendance() {
     // Days from the status, as saving works it out — not the day's old
     // value (a day that was "No run" still holds 0 until it's saved)
     const dayDays = f.status === "half_day" ? 0.5 : 1;
-    const def = {
+    return {
       driver: (r.splitStaff ? leg.amDriver + leg.pmDriver : dRate) * dayDays,
       pa: (r.splitStaff ? leg.amPa + leg.pmPa : pRate) * dayDays,
       ...leg,
     };
+  };
+  /** The covers / external people on a day whose pay is asked for */
+  const payItems = (f) => {
+    if (!f || f.status === "no_run") return [];
+    const r = routes.find((x) => x.id === f.routeId) || {};
+    const def = dayDefaults(r, f);
     const pmDrv = r.splitStaff
       ? r.pmDriverId || r.primaryDriverId
       : r.primaryDriverId;
@@ -491,6 +498,147 @@ export default function Attendance() {
   const hasDayPrice = (a) =>
     !!a?.payRates &&
     Object.values(a.payRates).some((v) => numOrNull(v) != null);
+
+  // ── What's different on a day ─────────────────────────────────────────────
+  // Things worth knowing when marking a day, shown as a dot on its cell and
+  // listed in the day form: rate changes (a band starts, a weekday band
+  // moved or set by hand), a price that differs from the rate or from the
+  // person's last one, the route starting / ending / splitting, and notes.
+  const KEY_LABEL = {
+    driver: "",
+    pa: " (PA)",
+    amDriver: " AM",
+    pmDriver: " PM",
+    amPa: " AM PA",
+    pmPa: " PM PA",
+  };
+  const money = (n) => `£${r2(n).toFixed(2).replace(/\.00$/, "")}`;
+  const bandText = (b) => {
+    const parts = [
+      b.wsccRate !== "" &&
+        b.wsccRate != null &&
+        `contract ${money(b.wsccRate)}`,
+      b.driverRate !== "" &&
+        b.driverRate != null &&
+        `driver pay ${money(b.driverRate)}`,
+      b.wsccPaRate !== "" &&
+        b.wsccPaRate != null &&
+        `PA contract ${money(b.wsccPaRate)}`,
+      b.paRate !== "" && b.paRate != null && `PA pay ${money(b.paRate)}`,
+    ].filter(Boolean);
+    return `${b.isAdditive ? "Extra" : "New rate"} from today${b.description ? ` — ${b.description}` : ""}${parts.length ? `: ${parts.join(", ")}` : ""}`;
+  };
+  const dayNotes = useMemo(() => {
+    const out = {};
+    const add = (date, routeId, kind, text) => {
+      const k = `${date}_${routeId}`;
+      (out[k] = out[k] || []).push({ kind, text });
+    };
+    const ym = `${year}-${String(month + 1).padStart(2, "0")}`;
+    const inMonth = (d) => !!d && String(d).slice(0, 7) === ym;
+    activeRoutes.forEach((r) => {
+      // The route starting, ending or splitting
+      if (inMonth(r.firstRunDay))
+        add(r.firstRunDay, r.id, "route", "First run day");
+      if (inMonth(r.lastRunDay))
+        add(r.lastRunDay, r.id, "route", "Last run day");
+      if (r.splitFromId && inMonth(r.splitDate)) {
+        const from = routes.find((x) => x.id === r.splitFromId);
+        add(
+          r.splitDate,
+          r.id,
+          "route",
+          `Split from Route ${from ? cleanNum(from.number) : "?"} from today`,
+        );
+      }
+      routes
+        .filter((x) => x.splitFromId === r.id && inMonth(x.splitDate))
+        .forEach((x) =>
+          add(
+            x.splitDate,
+            r.id,
+            "route",
+            `Route ${cleanNum(x.number)} split off from today`,
+          ),
+        );
+      // Rate bands that start this month
+      (r.rateBands || [])
+        .filter((b) => inMonth(b.effectiveFrom))
+        .forEach((b) => add(b.effectiveFrom, r.id, "rate", bandText(b)));
+      const recs = attendance.filter((a) => a.routeId === r.id);
+      const days = withBandDays(r, recs) || [];
+      days
+        .filter((a) => a.month === month && a.year === year)
+        .forEach((a) => {
+          // Weekday bands moved or set by hand
+          if (a._moved)
+            add(
+              a.date,
+              r.id,
+              "rate",
+              `${bandName(r, a._band)} rate — moved here from ${dayLabel(a._moved)}, which didn't run`,
+            );
+          else if (a.rateBand)
+            add(
+              a.date,
+              r.id,
+              "rate",
+              `Rate set by hand: ${bandName(r, a.rateBand)}`,
+            );
+          if (a.status === "no_run") {
+            const to = days.find((x) => x._moved === a.date);
+            if (to)
+              add(
+                a.date,
+                r.id,
+                "rate",
+                `${bandName(r, to._band)} rate moved to ${dayLabel(to.date)}`,
+              );
+          }
+          // Prices that differ from the rate, or from their last price
+          if (a.status !== "no_run" && a.payRates) {
+            const def = dayDefaults(r, a);
+            Object.entries(a.payRates).forEach(([key, v]) => {
+              const price = numOrNull(v);
+              const who = whoFor(a, key);
+              if (price == null || !who || who === "x:") return;
+              const last = lastPrice(r, key, who, a.date);
+              const was = last ?? r2(def[key]);
+              if (Math.abs(price - was) < 0.005) return;
+              add(
+                a.date,
+                r.id,
+                "price",
+                `${nameFor(a, key) || "Someone"}${KEY_LABEL[key] || ""} ${money(price)} — ${last != null ? "was" : "route rate"} ${money(was)}`,
+              );
+            });
+          }
+          if (a.notes?.trim()) add(a.date, r.id, "note", a.notes.trim());
+        });
+    });
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attendance, routes, month, year]);
+  const DOT = {
+    rate: "bg-blue-500",
+    route: "bg-blue-500",
+    price: "bg-amber-500",
+    note: "bg-gray-400 dark:bg-gray-400",
+  };
+  /** Dots for a cell (one per colour) and the hover text */
+  const noteDots = (notes) => {
+    if (!notes?.length) return null;
+    const colours = [...new Set(notes.map((n) => DOT[n.kind]))];
+    return (
+      <span className="absolute top-0.5 right-0.5 flex gap-0.5 pointer-events-none">
+        {colours.map((c) => (
+          <span key={c} className={`w-1.5 h-1.5 rounded-full ${c}`} />
+        ))}
+      </span>
+    );
+  };
+  const notesTitle = (notes) =>
+    notes?.length ? notes.map((n) => `• ${n.text}`).join("\n") : undefined;
 
   // Open cell editor
   const openCell = (date, route) => {
@@ -2593,10 +2741,20 @@ export default function Attendance() {
                               const holType = getHolidayType(day, route.id);
                               return (
                                 <div
-                                  title={getHolidayLabel(day)}
-                                  className={`w-full h-9 rounded-lg border text-xs font-semibold flex items-center justify-center cursor-default select-none ${HOL_STYLE[holType] || STATUS_STYLE.no_run_yellow}`}
+                                  title={[
+                                    getHolidayLabel(day),
+                                    notesTitle(
+                                      dayNotes[`${dateKey(day)}_${route.id}`],
+                                    ),
+                                  ]
+                                    .filter(Boolean)
+                                    .join("\n")}
+                                  className={`w-full h-9 rounded-lg border text-xs font-semibold flex items-center justify-center cursor-default select-none relative ${HOL_STYLE[holType] || STATUS_STYLE.no_run_yellow}`}
                                 >
                                   {HOL_LABEL[holType] || "🏖"}
+                                  {noteDots(
+                                    dayNotes[`${dateKey(day)}_${route.id}`],
+                                  )}
                                 </div>
                               );
                             })()
@@ -2653,9 +2811,15 @@ export default function Attendance() {
                                   att,
                                 });
                               }}
+                              title={notesTitle(
+                                dayNotes[`${dateKey(day)}_${route.id}`],
+                              )}
                               className={`w-full h-9 rounded-lg border text-xs font-semibold transition-all relative select-none [-webkit-touch-callout:none] ${STATUS_STYLE[status]} ${isOpen ? "ring-2 ring-blue-400 ring-offset-1" : "hover:opacity-80"}`}
                             >
                               {label}
+                              {noteDots(
+                                dayNotes[`${dateKey(day)}_${route.id}`],
+                              )}
                               {att &&
                                 (att.paId ||
                                   att.externalPAName ||
@@ -2897,6 +3061,25 @@ export default function Attendance() {
                 </div>
               ))}
             </div>
+            <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide mt-4 mb-2">
+              Dots — tap the day to see
+            </p>
+            <div className="space-y-1.5">
+              {[
+                [DOT.rate, "Rate change or route event"],
+                [DOT.price, "Price differs"],
+                [DOT.note, "Note on the day"],
+              ].map(([c, label]) => (
+                <div key={label} className="flex items-center gap-2">
+                  <span className="w-6 flex justify-end pr-1">
+                    <span className={`w-1.5 h-1.5 rounded-full ${c}`} />
+                  </span>
+                  <span className="text-xs text-gray-500 dark:text-gray-400">
+                    {label}
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>
@@ -2909,6 +3092,47 @@ export default function Attendance() {
           size="md"
         >
           <div className="space-y-4">
+            {/* What's different on this day */}
+            {(() => {
+              const r = routes.find((x) => x.id === form.routeId);
+              const list = (
+                dayNotes[`${form.date}_${form.routeId}`] || []
+              ).filter((n) => n.kind !== "note");
+              // A weekday band that applies as usual — worth knowing here
+              const day = r && bandDay(r, form);
+              if (
+                day?._band &&
+                day._band !== "none" &&
+                !day._moved &&
+                !form.rateBand &&
+                form.status !== "no_run"
+              )
+                list.push({
+                  kind: "info",
+                  text: `${bandName(r, day._band)} rate today`,
+                });
+              if (!list.length) return null;
+              return (
+                <div className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/10 p-3">
+                  <p className="text-xs font-medium text-blue-800 dark:text-blue-300 mb-1.5">
+                    What's different on this day
+                  </p>
+                  <ul className="space-y-1">
+                    {list.map((n, i) => (
+                      <li
+                        key={i}
+                        className="flex items-start gap-2 text-xs text-gray-700 dark:text-gray-300"
+                      >
+                        <span
+                          className={`mt-1 w-1.5 h-1.5 rounded-full flex-shrink-0 ${DOT[n.kind] || "bg-blue-300"}`}
+                        />
+                        <span>{n.text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })()}
             {/* Status */}
             <FormField label="Did the route run?">
               <div className="grid grid-cols-3 gap-2">
