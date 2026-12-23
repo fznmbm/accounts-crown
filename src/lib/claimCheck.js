@@ -72,7 +72,10 @@ export function recordedByDate({
       out[a.date].routes.push({
         routeId: route.id,
         number: cleanNum(route.number),
-        name: route.name || `Route ${cleanNum(route.number)}`,
+        // With the number — several routes can share a name
+        name: route.name
+          ? `${cleanNum(route.number)} ${route.name}`
+          : `Route ${cleanNum(route.number)}`,
         amount: amt,
         // Only part of the day: a half day, or one half of a split day
         half:

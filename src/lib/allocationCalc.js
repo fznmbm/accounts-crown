@@ -123,7 +123,8 @@ function calcBase({ route, records, staff = [], month, year }) {
           },
           0.5,
         );
-      else if (amKey && !pmKey) addDays(amKey, am, 0.5); // AM did both halves
+      // AM did both halves (PM left empty, or the same person)
+      else if (amKey) addDays(amKey, am, 0.5);
       return;
     }
     // Everyone else, including half days (0.5). External drivers count too.
@@ -177,10 +178,24 @@ function calcBase({ route, records, staff = [], month, year }) {
   // It happens when the route's own driver didn't run it that month: whoever
   // did most days becomes the main driver, but on the register they're a
   // cover with their own price (e.g. £105 on a £100 route).
-  const regularPrice = (a) =>
-    !a.isSplitRun && regular.driverId && a.driverId === regular.driverId
-      ? dayPrice(a, "driver")
-      : null;
+  // On a split day it's the price for the half (or halves) they did.
+  const regularPrice = (a) => {
+    if (!regular.driverId) return null;
+    if (!a.isSplitRun)
+      return a.driverId === regular.driverId ? dayPrice(a, "driver") : null;
+    const legs = [
+      ["amDriver", a.amDriverId],
+      [
+        "pmDriver",
+        a.pmDriverId || a.pmDriverName ? a.pmDriverId : a.amDriverId,
+      ],
+    ].filter(([, id]) => id === regular.driverId);
+    const prices = legs.map(([k]) => dayPrice(a, k));
+    if (!prices.some((p) => p != null)) return null;
+    // A half without its own price is at the route rate for a half
+    const half = rateOn(route, a.date, "driver") / 2;
+    return prices.reduce((s, p) => s + (p != null ? p : half), 0);
+  };
   const regularPriced = opRecords.some((a) => regularPrice(a) != null);
   if ((hasPayBands(route) || regularPriced) && regular.driverId) {
     // Each day at its recorded price, else the rate in force on it
