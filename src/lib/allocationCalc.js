@@ -145,13 +145,27 @@ function calcBase({ route, records, staff = [], month, year }) {
     );
   });
 
-  // ── Regular = the route's primary driver, else whoever did most days ──
+  // ── Regular = the route's primary driver ──
+  // When they did no days at all that month (away all month), nobody is
+  // promoted in their place: everyone who drove is a cover, each at their
+  // own price. Only a route with no primary driver set takes whoever did
+  // most days.
   const driverArr = Object.values(driverDays);
   const byMost = [...driverArr].sort((a, b) => b.days - a.days)[0];
+  const own =
+    route.primaryDriverId &&
+    driverArr.find((d) => d.driverId === route.primaryDriverId);
+  const away = !!route.primaryDriverId && !own && driverArr.length > 0;
   const regular =
-    (route.primaryDriverId &&
-      driverArr.find((d) => d.driverId === route.primaryDriverId)) ||
-    byMost;
+    own ||
+    (away
+      ? {
+          driverId: route.primaryDriverId,
+          name: staff.find((s) => s.id === route.primaryDriverId)?.name || "",
+          days: 0,
+          isExternal: false,
+        }
+      : byMost);
   if (!regular) return null;
 
   const baseRate = route.driverDailyRate || 0;
@@ -287,6 +301,9 @@ function calcBase({ route, records, staff = [], month, year }) {
     year,
     totalDays,
     regularStaffId: regular.driverId,
+    // Kept for working out covers when the main driver has no staff record
+    // (an external driver, or days recorded by name) — not saved
+    regularName: regular.name || "",
     regularDays: regular.days,
     regularRate,
     regularAmount,
@@ -298,9 +315,13 @@ function calcBase({ route, records, staff = [], month, year }) {
     tempAmount: firstCover?.amount || 0,
     coverEntries: [...coverEntries, ...paCoverEntries],
     absenceReason: "",
-    notes: rateNote
-      ? `Auto-generated from attendance register. ${rateNote}`
-      : "Auto-generated from attendance register",
+    notes: [
+      "Auto-generated from attendance register",
+      away && "Regular driver away all month — covered by others",
+      rateNote,
+    ]
+      .filter(Boolean)
+      .join(". "),
     paStaffId: primaryPAId || null,
     paStaffName: primaryPA?.name || "",
     paDays,
@@ -428,11 +449,17 @@ const legacyCover = (coverEntries) => {
 
 /** One-person route with prices recorded on some days: only covers change */
 function withDayPrices({ route, records, staff }, base) {
-  if (!base.regularStaffId) return base;
+  // The main driver, by staff record or — with none (an external driver, or
+  // days recorded by name) — by name. Their days aren't covers.
+  const regKey = personKey("driver", base.regularStaffId, base.regularName);
   const units = [];
   records.forEach((a) =>
     dayUnits(a).forEach((u) => {
-      if (u.role === "driver" && u.staffId === base.regularStaffId) return;
+      if (
+        u.role === "driver" &&
+        personKey("driver", u.staffId, u.name) === regKey
+      )
+        return;
       if (
         u.role === "pa" &&
         (!route.primaryPAId || u.staffId === route.primaryPAId)

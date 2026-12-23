@@ -1235,7 +1235,9 @@ export default function Allocations() {
                             <p className="muted">
                               {a.regularDays === a.totalDays
                                 ? `All ${a.totalDays} days`
-                                : `${a.regularDays} of the route's ${a.totalDays} days`}
+                                : !a.regularDays && a.totalDays > 0
+                                  ? `Away all month — covers did the route's ${a.totalDays} days`
+                                  : `${a.regularDays} of the route's ${a.totalDays} days`}
                             </p>
                             {a.absenceReason && (
                               <p className="text-xs text-amber-600 dark:text-amber-400 mt-0.5">
