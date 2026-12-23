@@ -2006,3 +2006,16 @@ alter table public.routes add column if not exists split_date date;
 select column_name, data_type from information_schema.columns
  where table_schema = 'public' and table_name = 'routes'
    and column_name in ('split_from_id', 'split_date');
+
+   -- ============================================================
+-- 34. UPDATE 2026-12-23 — Weekday band set by hand on a day
+-- A weekday band (e.g. an extra child Mon & Fri) moves to the nearest running
+-- day when its day doesn't run. rate_band records a day set by hand:
+-- a band id = that band's rate, 'none' = standard rate, null = automatic.
+
+alter table public.attendance add column if not exists rate_band text;
+
+-- Check
+select column_name, data_type from information_schema.columns
+ where table_schema = 'public' and table_name = 'attendance'
+   and column_name = 'rate_band';

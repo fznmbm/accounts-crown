@@ -33,6 +33,8 @@ import {
   HOLIDAY_NO_RUN,
   rateOn,
   legRateOn,
+  weekdayBands,
+  withBandDays,
 } from "../lib/allocationCalc";
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri"];
@@ -392,18 +394,49 @@ export default function Attendance() {
       .sort((a, b) => (a.date < b.date ? 1 : -1))[0];
     return prev ? Number(prev.payRates[key]) : null;
   };
+  /**
+   * A day with the weekday band it really uses (_band, _moved) — a band
+   * moves to the nearest running day when its own day doesn't run. Uses
+   * the given values for that day, the register for the rest of the week.
+   */
+  const bandDay = (r, f, list = attendance) => {
+    if (!weekdayBands(r).length) return f;
+    const week = list.filter(
+      (a) =>
+        a.routeId === r.id &&
+        a.date !== f.date &&
+        Math.abs(new Date(a.date) - new Date(f.date)) < 7 * 864e5,
+    );
+    return (
+      withBandDays(r, [...week, { ...f, routeId: r.id }]).find(
+        (a) => a.date === f.date,
+      ) || f
+    );
+  };
+  const bandName = (r, id) =>
+    id === "none"
+      ? "Standard rate"
+      : weekdayBands(r).find((b) => String(b.id) === id)?.description ||
+        "Rate band";
+  const dayLabel = (d) =>
+    new Date(`${d}T12:00:00`).toLocaleDateString("en-GB", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+    });
   /** The covers / external people on a day whose pay is asked for */
   const payItems = (f) => {
     if (!f || f.status === "no_run") return [];
     const r = routes.find((x) => x.id === f.routeId) || {};
-    // The rates in force on this day (rate bands included)
-    const dRate = rateOn(r, f.date, "driver");
-    const pRate = rateOn(r, f.date, "pa");
+    // The rates in force on this day (rate bands included, a moved one too)
+    const day = bandDay(r, f);
+    const dRate = rateOn(r, day, "driver");
+    const pRate = rateOn(r, day, "pa");
     const leg = {
-      amDriver: legRateOn(r, f.date, "driver", "am"),
-      pmDriver: legRateOn(r, f.date, "driver", "pm"),
-      amPa: legRateOn(r, f.date, "pa", "am"),
-      pmPa: legRateOn(r, f.date, "pa", "pm"),
+      amDriver: legRateOn(r, day, "driver", "am"),
+      pmDriver: legRateOn(r, day, "driver", "pm"),
+      amPa: legRateOn(r, day, "pa", "am"),
+      pmPa: legRateOn(r, day, "pa", "pm"),
     };
     // Days from the status, as saving works it out — not the day's old
     // value (a day that was "No run" still holds 0 until it's saved)
@@ -552,6 +585,7 @@ export default function Attendance() {
         })),
       noRunReason: existing?.noRunReason || "",
       notes: existing?.notes || "",
+      rateBand: existing?.rateBand || "",
       _routePupils: routePupils,
       _isNew: !existing,
       _route: route,
@@ -649,6 +683,7 @@ export default function Attendance() {
         ]),
       ),
       notes: form.notes,
+      rateBand: form.status === "no_run" ? "" : form.rateBand || "",
       createdAt: Date.now(),
     };
     const key = `${record.date}_${record.routeId}`;
@@ -662,6 +697,26 @@ export default function Attendance() {
       : [...attendance, record];
     const addHoliday = holToCalendar && holidayNotInCalendar(form);
     setAttendance(updated);
+    // A weekday band whose day didn't run moves — say where to
+    const r = routes.find((x) => x.id === record.routeId);
+    if (record.status === "no_run" && weekdayBands(r).length) {
+      const moved = withBandDays(
+        r,
+        updated.filter(
+          (a) =>
+            a.routeId === r.id &&
+            Math.abs(new Date(a.date) - new Date(record.date)) < 7 * 864e5,
+        ),
+      ).find((a) => a._moved === record.date);
+      if (moved)
+        toast.info(
+          `${bandName(r, moved._band)} rate moves to ${dayLabel(moved.date)} this week`,
+          {
+            description:
+              "Change it on that day if the child travelled another day.",
+          },
+        );
+    }
     if (addHoliday)
       await addToCalendar([
         {
@@ -1135,6 +1190,7 @@ export default function Attendance() {
         })),
       noRunReason: bulkStatus === "no_run" ? bulkReason : "",
       notes: existing?.notes || "",
+      rateBand: bulkStatus === "no_run" ? "" : existing?.rateBand || "",
       createdAt: existing?.createdAt || Date.now(),
     };
     // Pay for covers: the day's own price stays while it's the same person,
@@ -3386,6 +3442,46 @@ export default function Attendance() {
                     </div>
                   </div>
                 )}
+
+                {/* Which weekday band this day takes (it can move) */}
+                {(() => {
+                  const r = routes.find((x) => x.id === form.routeId);
+                  const bands = weekdayBands(r);
+                  if (!bands.length || form.status === "no_run") return null;
+                  const auto = bandDay(r, { ...form, rateBand: "" });
+                  return (
+                    <FormField label="Rate for this day">
+                      <select
+                        className="input w-full"
+                        value={form.rateBand || ""}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, rateBand: e.target.value }))
+                        }
+                      >
+                        <option value="">
+                          Auto — {bandName(r, auto._band)}
+                        </option>
+                        {bands.map((b) => (
+                          <option key={b.id} value={String(b.id)}>
+                            {b.description || "Rate band"}
+                          </option>
+                        ))}
+                        <option value="none">Standard rate</option>
+                      </select>
+                      {!form.rateBand && auto._moved && (
+                        <p className="text-xs text-blue-600 dark:text-blue-400 mt-1">
+                          Moved here from {dayLabel(auto._moved)}, which didn't
+                          run.
+                        </p>
+                      )}
+                      <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">
+                        When a band's day doesn't run, its rate moves to the
+                        nearest running day that week. Setting a day here turns
+                        that off for the week.
+                      </p>
+                    </FormField>
+                  );
+                })()}
 
                 {/* Pay for covers / external staff on this day */}
                 {payItems(form).length > 0 && (

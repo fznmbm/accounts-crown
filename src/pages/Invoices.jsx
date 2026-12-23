@@ -31,6 +31,7 @@ import {
   buildLines,
   paLines,
 } from "../lib/invoicePDFBlob";
+import { routeMonthRecords } from "../lib/allocationCalc";
 import {
   invoicesToRevise,
   withChecked,
@@ -302,32 +303,25 @@ export default function Invoices() {
             (b) => !b.isAdditive && !b.effectiveFrom,
           );
           if (undatedBand?.dayOfWeek?.length > 0) {
-            // Auto-split attendance by day of week using band's dayOfWeek
-            const attRecords = attendance.filter(
-              (a) =>
-                a.routeId === r.id &&
-                a.month === month &&
-                a.year === year &&
-                a.status !== "no_run" &&
-                routeRunsOn(r, a.date),
-            );
-            let bandCount = 0;
+            // Split the register by the weekday band each day used — a band
+            // moves to the nearest running day when its own day didn't run
             let stdCount = 0;
-            attRecords.forEach((a) => {
-              const dow = new Date(a.date).getDay();
+            const counts = {};
+            routeMonthRecords(attendance, r, month, year).forEach((a) => {
               const d = a.daysValue ?? 1;
-              if (undatedBand.dayOfWeek.includes(dow)) {
-                bandCount += d;
-              } else {
-                stdCount += d;
-              }
+              if (a._band && a._band !== "none")
+                counts[a._band] = (counts[a._band] || 0) + d;
+              else stdCount += d;
             });
             if (stdCount > 0) days[r.id] = String(stdCount);
-            if (bandCount > 0)
-              bandDays[r.id] = {
-                ...(bandDays[r.id] || {}),
-                [undatedBand.id]: String(bandCount),
-              };
+            Object.entries(counts).forEach(([id, n]) => {
+              const band = (r.rateBands || []).find((b) => String(b.id) === id);
+              if (band)
+                bandDays[r.id] = {
+                  ...(bandDays[r.id] || {}),
+                  [band.id]: String(n),
+                };
+            });
           }
           // dayOfWeek not set — leave empty for manual entry
         } else {

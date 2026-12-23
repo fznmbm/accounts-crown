@@ -17,14 +17,15 @@ const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
  *  day or after its last) */
 export const routeMonthRecords = (attendance, route, month, year) => {
   const opDays = route.operationalDays || [1, 2, 3, 4, 5];
-  return attendance.filter(
+  const days = attendance.filter(
     (a) =>
       a.routeId === route.id &&
-      a.month === month &&
-      a.year === year &&
-      a.status !== "no_run" &&
       opDays.includes(new Date(a.date).getDay()) &&
       routeRunsOn(route, a.date),
+  );
+  // Weekday bands follow the child when their day doesn't run
+  return withBandDays(route, days).filter(
+    (a) => a.month === month && a.year === year && a.status !== "no_run",
   );
 };
 
@@ -47,12 +48,84 @@ export const hasPayBands = (route) =>
       (bandPay(b, "driver") != null || bandPay(b, "pa") != null),
   );
 
+// ── Weekday bands that move ─────────────────────────────────────────────────
+// A weekday band (e.g. "Ben Mon & Fri" — an extra child on those days) is
+// about the child, not the calendar: when its day doesn't run that week (an
+// INSET day, a closure), the child travels on the nearest day that does
+// (Mon → Tue, Fri → Thu) and that day takes the band. Worked out from the
+// week's register, so it doesn't matter how or when the days were marked.
+// A day can also be set by hand (attendance.rateBand): a band's id = use it,
+// "none" = standard rate.
+
+/** Bands that apply on weekdays, every month (no start date) */
+export const weekdayBands = (route) =>
+  (route?.rateBands || []).filter(
+    (b) => !b.isAdditive && !b.effectiveFrom && b.dayOfWeek?.length > 0,
+  );
+
+const usualBand = (route, date) => {
+  const dow = new Date(date).getDay();
+  return (
+    weekdayBands(route).find((b) => (b.dayOfWeek || []).includes(dow)) || null
+  );
+};
+const weekKey = (date) => {
+  const d = new Date(`${date.slice(0, 10)}T12:00:00`);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+};
+
 /**
- * A whole day's pay for a role ("driver" | "pa") on a route on a date: the
- * latest dated band in force, else a weekday band for that day, else the
- * route's rate.
+ * Records with the weekday band each day really uses: _band = band id or
+ * "none"; _moved = the date the band moved from. A week where any day was
+ * set by hand is left as marked (no automatic moves). Pass the route's
+ * records for whole weeks, no-runs included.
  */
-export function rateOn(route, date, role = "driver") {
+export function withBandDays(route, records) {
+  const bands = weekdayBands(route);
+  if (!bands.length || !records?.length) return records;
+  const out = records.map((a) => {
+    const usual = usualBand(route, a.date);
+    return {
+      ...a,
+      _band:
+        a.rateBand ||
+        (usual && a.status !== "no_run" ? String(usual.id) : "none"),
+    };
+  });
+  const byWeek = new Map();
+  out.forEach((a) => {
+    const k = weekKey(a.date);
+    byWeek.set(k, [...(byWeek.get(k) || []), a]);
+  });
+  byWeek.forEach((week) => {
+    if (week.some((a) => a.rateBand)) return;
+    week
+      .filter((a) => a.status === "no_run" && usualBand(route, a.date))
+      .sort((x, y) => (x.date < y.date ? -1 : 1))
+      .forEach((m) => {
+        const id = String(usualBand(route, m.date).id);
+        const gap = (a) => Math.abs(new Date(a.date) - new Date(m.date));
+        const target = week
+          .filter((a) => a.status !== "no_run" && a._band === "none")
+          // Nearest running day; on a tie the earlier one
+          .sort((x, y) => gap(x) - gap(y) || (x.date < y.date ? -1 : 1))[0];
+        if (target) {
+          target._band = id;
+          target._moved = m.date;
+        }
+      });
+  });
+  return out;
+}
+
+/**
+ * A whole day's pay for a role ("driver" | "pa") on a route: the latest
+ * dated band in force, else the weekday band that day uses, else the
+ * route's rate. `day` is a date, or a record from withBandDays (its _band).
+ */
+export function rateOn(route, day, role = "driver") {
+  const date = typeof day === "string" ? day : day?.date;
   const bands = (route.rateBands || []).filter(
     (b) => !b.isAdditive && bandPay(b, role) != null,
   );
@@ -60,11 +133,18 @@ export function rateOn(route, date, role = "driver") {
     .filter((b) => b.effectiveFrom && b.effectiveFrom <= date)
     .sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? 1 : -1))[0];
   if (dated) return bandPay(dated, role);
-  const dow = new Date(date).getDay();
-  const day = bands.find(
-    (b) => !b.effectiveFrom && (b.dayOfWeek || []).includes(dow),
-  );
-  if (day) return bandPay(day, role);
+  const set = typeof day === "object" ? day?._band : undefined;
+  const wd =
+    set === "none"
+      ? null
+      : set
+        ? bands.find((b) => String(b.id) === set && !b.effectiveFrom)
+        : bands.find(
+            (b) =>
+              !b.effectiveFrom &&
+              (b.dayOfWeek || []).includes(new Date(date).getDay()),
+          );
+  if (wd) return bandPay(wd, role);
   return baseDay(route, role);
 }
 
@@ -207,7 +287,7 @@ function calcBase({ route, records, staff = [], month, year }) {
     const prices = legs.map(([k]) => dayPrice(a, k));
     if (!prices.some((p) => p != null)) return null;
     // A half without its own price is at the route rate for a half
-    const half = rateOn(route, a.date, "driver") / 2;
+    const half = rateOn(route, a, "driver") / 2;
     return prices.reduce((s, p) => s + (p != null ? p : half), 0);
   };
   const regularPriced = opRecords.some((a) => regularPrice(a) != null);
@@ -218,7 +298,7 @@ function calcBase({ route, records, staff = [], month, year }) {
       const d = regularShare(a);
       if (!d) return;
       const p = regularPrice(a);
-      const rt = p != null ? r2(p / d) : rateOn(route, a.date, "driver");
+      const rt = p != null ? r2(p / d) : rateOn(route, a, "driver");
       byRate.set(rt, (byRate.get(rt) || 0) + d);
     });
     regularAmount = r2([...byRate].reduce((s, [rt, d]) => s + rt * d, 0));
@@ -267,7 +347,7 @@ function calcBase({ route, records, staff = [], month, year }) {
       dayUnits(a)
         .filter((u) => u.role === "pa" && u.staffId === primaryPAId)
         .forEach((u) => {
-          const rt = rateOn(route, a.date, "pa");
+          const rt = rateOn(route, a, "pa");
           byRate.set(rt, (byRate.get(rt) || 0) + u.days);
         }),
     );
@@ -355,6 +435,7 @@ function dayUnits(a) {
     if (!staffId && !name) return;
     out.push({
       date: a.date,
+      _band: a._band,
       role,
       leg,
       staffId: staffId || "",
@@ -465,7 +546,7 @@ function withDayPrices({ route, records, staff }, base) {
         (!route.primaryPAId || u.staffId === route.primaryPAId)
       )
         return;
-      const def = u.days * rateOn(route, u.date, u.role);
+      const def = u.days * rateOn(route, u, u.role);
       units.push({
         ...u,
         kind: "cover",
@@ -549,7 +630,7 @@ function calcSplit({ route, records, staff }, base) {
           priced,
           amount: priced
             ? l.price
-            : l.days * 2 * legRateOn(route, u.date, u.role, l.leg),
+            : l.days * 2 * legRateOn(route, u, u.role, l.leg),
         });
       });
     }),

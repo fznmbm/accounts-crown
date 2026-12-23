@@ -412,6 +412,8 @@ const attendanceFromDb = (a) => ({
   isSplitRun: a.is_split_run || false,
   // Pay recorded on the day for covers / external staff
   payRates: a.pay_rates || null,
+  // Weekday band set by hand for this day: a band id, "none" or ""
+  rateBand: a.rate_band || "",
   amDriverId: a.am_driver_id,
   amDriverName: a.am_driver_name,
   pmDriverId: a.pm_driver_id,
@@ -449,6 +451,7 @@ const attendanceToDb = (a, uid) => ({
   days_value: a.daysValue ?? 1,
   is_split_run: a.isSplitRun || false,
   pay_rates: a.payRates && Object.keys(a.payRates).length ? a.payRates : null,
+  rate_band: a.rateBand || null,
   am_driver_id: a.amDriverId || null,
   am_driver_name: a.amDriverName || null,
   pm_driver_id: a.pmDriverId || null,
