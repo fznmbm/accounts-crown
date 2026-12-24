@@ -57,6 +57,14 @@ export const hasPayBands = (route) =>
 // A day can also be set by hand (attendance.rateBand): a band's id = use it,
 // "none" = standard rate.
 
+// The Holiday Calendar, set by AppContext, so a closed day counts as "didn't
+// run" even when nobody has marked it in the register. Kept here rather than
+// passed in, so every page works out the same days.
+let calendar = [];
+export const setHolidayCalendar = (holidays) => {
+  calendar = holidays || [];
+};
+
 /** Bands that apply on weekdays, every month (no start date) */
 export const weekdayBands = (route) =>
   (route?.rateBands || []).filter(
@@ -84,7 +92,20 @@ const weekKey = (date) => {
 export function withBandDays(route, records) {
   const bands = weekdayBands(route);
   if (!bands.length || !records?.length) return records;
-  const out = records.map((a) => {
+  // Closed days with nothing in the register, on a day a band applies
+  const marked = new Set(records.map((a) => a.date));
+  const opDays = route.operationalDays || [1, 2, 3, 4, 5];
+  const closed = calendar
+    .filter(
+      (h) =>
+        (h.allRoutes || h.routeIds?.includes(route.id)) &&
+        !marked.has(h.date) &&
+        opDays.includes(new Date(h.date).getDay()) &&
+        routeRunsOn(route, h.date) &&
+        usualBand(route, h.date),
+    )
+    .map((h) => ({ date: h.date, status: "no_run", _closed: true }));
+  const out = [...records, ...closed].map((a) => {
     const usual = usualBand(route, a.date);
     return {
       ...a,
@@ -116,7 +137,7 @@ export function withBandDays(route, records) {
         }
       });
   });
-  return out;
+  return out.filter((a) => !a._closed);
 }
 
 /**
@@ -341,13 +362,22 @@ function calcBase({ route, records, staff = [], month, year }) {
   // Regular PA's pay, with rate bands (days counted as PA days are)
   let paRate = paPayRate;
   let paAmount = r2(paDays * paPayRate);
-  if (primaryPAId && hasPayBands(route)) {
+  // …and any price recorded on the day for them (a one-off)
+  const paPriced =
+    !!primaryPAId &&
+    opRecords.some((a) =>
+      dayUnits(a).some(
+        (u) => u.role === "pa" && u.staffId === primaryPAId && u.price != null,
+      ),
+    );
+  if (primaryPAId && (hasPayBands(route) || paPriced)) {
     const byRate = new Map();
     opRecords.forEach((a) =>
       dayUnits(a)
         .filter((u) => u.role === "pa" && u.staffId === primaryPAId)
         .forEach((u) => {
-          const rt = rateOn(route, a, "pa");
+          const rt =
+            u.price != null ? r2(u.price / u.days) : rateOn(route, a, "pa");
           byRate.set(rt, (byRate.get(rt) || 0) + u.days);
         }),
     );
@@ -355,7 +385,7 @@ function calcBase({ route, records, staff = [], month, year }) {
     if (byRate.size === 1) paRate = [...byRate.keys()][0];
     else if (byRate.size > 1) {
       hasRateSplit = true;
-      const note = `PA rate bands: ${[...byRate].map(([rt, d]) => `${d}d × £${rt}`).join(" + ")} = £${paAmount}`;
+      const note = `${paPriced ? "PA day rates" : "PA rate bands"}: ${[...byRate].map(([rt, d]) => `${d}d × £${rt}`).join(" + ")} = £${paAmount}`;
       rateNote = rateNote ? `${rateNote}. ${note}` : note;
     }
   }
@@ -621,14 +651,17 @@ function calcSplit({ route, records, staff }, base) {
             ? "regular"
             : "pm_regular"
           : "cover";
-        const priced = !isReg && l.price != null;
+        // A price recorded on the day is what they're paid, regular or not
+        const own = l.price != null;
+        const priced = !isReg && own;
         units.push({
           ...u,
           leg: l.leg,
           days: l.days,
           kind,
           priced,
-          amount: priced
+          own: isReg && own,
+          amount: own
             ? l.price
             : l.days * 2 * legRateOn(route, u, u.role, l.leg),
         });
@@ -653,6 +686,9 @@ function calcSplit({ route, records, staff }, base) {
     ...lines.filter((c) => c.role === "pa"),
   ];
   const paStaff = staff.find((s) => s.id === regular.pa.am);
+  // Regular staff with their own price on some days
+  const ownPrices = [...new Set(units.filter((u) => u.own).map((u) => u.date))]
+    .length;
   return {
     ...base,
     regularStaffId: regular.driver.am,
@@ -666,8 +702,8 @@ function calcSplit({ route, records, staff }, base) {
     paDays: hasPA ? paDays : 0,
     paRate: hasPA ? paRate : 0,
     paAmount: hasPA ? r2(regPA.reduce((s, u) => s + u.amount, 0)) : 0,
-    hasRateSplit: false,
-    notes: `Auto-generated from attendance register. Different AM/PM staff — driver AM £${r2(rates.driver.am)}, PM £${r2(rates.driver.pm)} a run${hasPA ? `; PA AM £${r2(rates.pa.am)}, PM £${r2(rates.pa.pm)} a run` : ""}.`,
+    hasRateSplit: ownPrices > 0,
+    notes: `Auto-generated from attendance register. ${ownPrices > 0 ? `Regular staff have their own price on ${ownPrices} day${ownPrices !== 1 ? "s" : ""}. ` : ""}Different AM/PM staff — driver AM £${r2(rates.driver.am)}, PM £${r2(rates.driver.pm)} a run${hasPA ? `; PA AM £${r2(rates.pa.am)}, PM £${r2(rates.pa.pm)} a run` : ""}.`,
   };
 }
 

@@ -525,8 +525,11 @@ export default function Attendance() {
       ...leg,
     };
   };
-  /** The covers / external people on a day: [key, label, who] */
-  const payPeople = (r, f) => {
+  /**
+   * The covers / external people on a day: [key, label, who] — or, with
+   * regulars = true, the route's own staff instead
+   */
+  const payPeople = (r, f, regulars = false) => {
     const pmDrv = r.splitStaff
       ? r.pmDriverId || r.primaryDriverId
       : r.primaryDriverId;
@@ -551,14 +554,41 @@ export default function Attendance() {
         ];
     return cand
       .map(([key, label, regId]) => [key, label, whoFor(f, key), regId])
-      .filter(([, , who, regId]) => who && who !== "x:" && who !== regId);
+      .filter(
+        ([, , who, regId]) =>
+          who && who !== "x:" && (regulars ? who === regId : who !== regId),
+      );
   };
-  /** The same people with the pay to suggest for them */
+  /** Regular staff with no price of their own on the day being edited */
+  const canPrice = (f) => {
+    const r = routes.find((x) => x.id === f.routeId) || {};
+    if (f.status === "no_run") return [];
+    return payPeople(r, f, true).filter(
+      ([key, , who]) => !ownPrice(f, key, who),
+    );
+  };
+  const ownPrice = (f, key, who) =>
+    f._payWho?.[key] === who && f.payRates?.[key] !== undefined;
+  /**
+   * The same people with the pay to suggest for them, plus regular staff
+   * given a different price on this day
+   */
   const payItems = (f) => {
     if (!f || f.status === "no_run") return [];
     const r = routes.find((x) => x.id === f.routeId) || {};
     const def = dayDefaults(r, f);
-    return payPeople(r, f).map(([key, label, who]) => {
+    const own = payPeople(r, f, true)
+      .filter(([key, , who]) => ownPrice(f, key, who))
+      .map(([key, label, who]) => ({
+        key,
+        label,
+        who,
+        regular: true,
+        name: nameFor(f, key) || cellName(who, ""),
+        suggested: r2(def[key]),
+        from: `usually ${money(def[key])}`,
+      }));
+    const covers = payPeople(r, f).map(([key, label, who]) => {
       const last = lastPrice(r, key, who, f);
       return {
         key,
@@ -569,6 +599,7 @@ export default function Attendance() {
         from: last != null ? "their last price" : "route rate",
       };
     });
+    return [...covers, ...own];
   };
   const payValue = (f, it) =>
     f._payWho?.[it.key] === it.who && f.payRates?.[it.key] !== undefined
@@ -703,11 +734,15 @@ export default function Attendance() {
           // Prices that differ from the rate, or from their last price
           if (a.status !== "no_run" && a.payRates) {
             const def = dayDefaults(r, a);
+            // A regular's one-off is compared with their usual rate
+            const regulars = payPeople(r, a, true).map(([key]) => key);
             Object.entries(a.payRates).forEach(([key, v]) => {
               const price = numOrNull(v);
               const who = whoFor(a, key);
               if (price == null || !who || who === "x:") return;
-              const last = lastPrice(r, key, who, a);
+              const last = regulars.includes(key)
+                ? null
+                : lastPrice(r, key, who, a);
               const was = last ?? r2(def[key]);
               if (Math.abs(price - was) < 0.005) return;
               add(
@@ -758,7 +793,7 @@ export default function Attendance() {
     });
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attendance, routes, staff, month, year, monthCloses]);
+  }, [attendance, routes, staff, holidays, month, year, monthCloses]);
   const NO_RUN_SHORT = {
     all_children_absent: "All absent",
     vehicle_issue: "Vehicle issue",
@@ -1247,10 +1282,15 @@ export default function Attendance() {
           : form.noRunReason,
       // Pay for covers / external staff on this day (blank = suggested)
       payRates: Object.fromEntries(
-        payItems(form).map((it) => [
-          it.key,
-          numOrNull(payValue(form, it)) ?? it.suggested,
-        ]),
+        payItems(form)
+          .map((it) => [
+            it.key,
+            numOrNull(payValue(form, it)) ?? it.suggested,
+            it,
+          ])
+          // A regular back on their usual rate needs no price of their own
+          .filter(([, price, it]) => !it.regular || price !== it.suggested)
+          .map(([key, price]) => [key, price]),
       ),
       notes: form.notes,
       rateBand: form.status === "no_run" ? "" : form.rateBand || "",
@@ -1765,9 +1805,19 @@ export default function Attendance() {
       createdAt: existing?.createdAt || Date.now(),
     };
     // Pay for covers: the day's own price stays while it's the same person,
-    // otherwise their last price on this rate, else the route rate
-    rec.payRates = Object.fromEntries(
-      payItems(rec).map((it) => [
+    // otherwise their last price on this rate, else the route rate. A
+    // regular's one-off price for the day stays too.
+    const oneOff =
+      existing && existing.status === rec.status && rec.status !== "no_run"
+        ? payPeople(r, rec, true).filter(
+            ([key, , who]) =>
+              whoFor(existing, key) === who &&
+              numOrNull(existing.payRates?.[key]) != null,
+          )
+        : [];
+    rec.payRates = Object.fromEntries([
+      ...oneOff.map(([key]) => [key, Number(existing.payRates[key])]),
+      ...payItems(rec).map((it) => [
         it.key,
         existing &&
         whoFor(existing, it.key) === it.who &&
@@ -1775,7 +1825,7 @@ export default function Attendance() {
           ? Number(existing.payRates[it.key])
           : it.suggested,
       ]),
-    );
+    ]);
     return rec;
   };
 
@@ -1917,10 +1967,15 @@ export default function Attendance() {
   // or onto another route) — otherwise the route rate applies there
   const pastedPay = (src, route, date) => {
     if (!src.payRates || src.routeId !== route.id) return null;
+    // A regular's one-off price is for that day only
+    const covers = payPeople(route, src).map(([key]) => key);
     const keep = Object.fromEntries(
       Object.entries(src.payRates).filter(([k]) => {
         const role = /pa/i.test(k) ? "pa" : "driver";
-        return rateOn(route, src.date, role) === rateOn(route, date, role);
+        return (
+          covers.includes(k) &&
+          rateOn(route, src.date, role) === rateOn(route, date, role)
+        );
       }),
     );
     return Object.keys(keep).length ? keep : null;
@@ -1963,7 +2018,8 @@ export default function Attendance() {
       paName: sourceAtt.paName,
       isCoverPA: sourceAtt.isCoverPA,
       noRunReason: sourceAtt.noRunReason,
-      notes: sourceAtt.notes,
+      // A note is about its own day, so it isn't copied
+      notes: existing?.notes || "",
       payRates: pastedPay(sourceAtt, route, dateKey(date)),
       childrenAttendance:
         existing?.childrenAttendance ||
@@ -4267,8 +4323,9 @@ export default function Attendance() {
                     <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
                       Pay for this day
                       <span className="font-normal text-amber-700/80 dark:text-amber-400/80">
-                        {" "}
-                        — their last price on this route, else the route rate
+                        {payItems(form).some((it) => !it.regular)
+                          ? " — their last price on this route, else the route rate"
+                          : " — this day only"}
                       </span>
                     </p>
                     <FormGrid cols={2}>
@@ -4301,6 +4358,38 @@ export default function Attendance() {
                         </FormField>
                       ))}
                     </FormGrid>
+                  </div>
+                )}
+
+                {/* A one-off price for the regular driver or PA */}
+                {canPrice(form).length > 0 && (
+                  <div className="flex flex-wrap gap-x-4 gap-y-1">
+                    {canPrice(form).map(([key, label, who]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className="text-sm font-medium text-blue-600 dark:text-blue-400 hover:underline py-1"
+                        onClick={() =>
+                          setForm((p) => ({
+                            ...p,
+                            payRates: {
+                              ...(p.payRates || {}),
+                              [key]: r2(
+                                dayDefaults(
+                                  routes.find((x) => x.id === p.routeId) || {},
+                                  p,
+                                )[key],
+                              ),
+                            },
+                            _payWho: { ...(p._payWho || {}), [key]: who },
+                          }))
+                        }
+                      >
+                        Different price today for{" "}
+                        {cellName(who, "") || label.toLowerCase()}
+                        {key === "driver" ? "" : ` (${label})`}
+                      </button>
+                    ))}
                   </div>
                 )}
 
@@ -4953,7 +5042,7 @@ export default function Attendance() {
                           paName: clipboard.paName,
                           isCoverPA: clipboard.isCoverPA,
                           noRunReason: clipboard.noRunReason,
-                          notes: clipboard.notes,
+                          notes: existing?.notes || "",
                           payRates: pastedPay(
                             clipboard,
                             contextMenu.route,

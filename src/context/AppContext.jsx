@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "./AuthContext";
+import { setHolidayCalendar } from "../lib/allocationCalc";
 
 export const DEFAULT_SETTINGS = {
   companyName: "",
@@ -1647,6 +1648,9 @@ export function AppProvider({ children }) {
   }, [effectiveUserId]);
 
   // ── Setters — update screen + save only the rows that changed ──────────────
+  // Pay and invoice days need to know closed days that aren't in the register
+  setHolidayCalendar(holidays);
+
   // Latest list per table, so each save can work out exactly what changed
   const latest = useRef({});
   latest.current = {
