@@ -156,6 +156,12 @@ export default function Attendance() {
     return saved !== null ? parseInt(saved) : currentYear();
   });
 
+  // Which routes the grid shows: words typed in the search box, and a
+  // filter ({ key, period, ids }) that keeps the routes it found when it was
+  // picked, so a route doesn't vanish while you're marking it
+  const [routeSearch, setRouteSearch] = useState("");
+  const [routeFilter, setRouteFilter] = useState(null);
+
   const [editing, setEditing] = useState(null); // { date, routeId }
   const [form, setForm] = useState(null);
 
@@ -763,6 +769,100 @@ export default function Attendance() {
   const notesTitle = (notes) =>
     notes?.length ? notes.map((n) => `• ${n.text}`).join("\n") : undefined;
 
+  // ── Finding routes in the grid ────────────────────────────────────────────
+  const period = `${year}-${month}`;
+  const needsMark = (d, r) =>
+    !getAtt(d, r.id) && !isHoliday(d, r.id) && !isNonOperational(d, r.id);
+  /** Route ids for each filter, and the words each route is found by */
+  const routeFinder = useMemo(() => {
+    const today = dateKey(new Date());
+    const past = workingDays.filter((d) => dateKey(d) <= today);
+    const found = { mark: [], fix: [], different: [] };
+    const words = {};
+    const byId = new Map(staff.map((x) => [x.id, x]));
+    const STAFF_IDS =
+      "primaryDriverId pmDriverId primaryPAId pmPaId driverId paId amDriverId amPaId".split(
+        " ",
+      );
+    const STAFF_NAMES =
+      "driverName externalDriverName paName externalPAName amDriverName pmDriverName amPaName pmPaName".split(
+        " ",
+      );
+    const byRoute = {};
+    attendance.forEach((a) => {
+      if (a.month === month && a.year === year)
+        (byRoute[a.routeId] = byRoute[a.routeId] || []).push(a);
+    });
+    // The first day to look at for a filter, so the grid can go to it
+    const first = {};
+    const firstDay = (key, d) => {
+      if (!first[key] || d < first[key]) first[key] = d;
+    };
+    const kinds = {};
+    Object.entries(dayNotes).forEach(([k, list]) => {
+      // Keys are "YYYY-MM-DD_routeId"
+      const id = k.slice(11);
+      kinds[id] = kinds[id] || new Set();
+      list.forEach((n) => kinds[id].add(n.kind));
+      if (list.some((n) => n.kind === "alert")) firstDay("fix", k.slice(0, 10));
+    });
+    activeRoutes.forEach((r) => {
+      const recs = byRoute[r.id] || [];
+      const k = [...(kinds[r.id] || [])];
+      const blank = past.find((d) => needsMark(d, r));
+      if (blank) {
+        found.mark.push(r.id);
+        firstDay("mark", dateKey(blank));
+      }
+      if (k.includes("alert")) found.fix.push(r.id);
+      if (
+        k.some((x) => x !== "alert") ||
+        recs.some((a) => dayPA(a, r)?.usual === false)
+      )
+        found.different.push(r.id);
+      // The regular staff and everyone who worked it this month
+      const people = [r, ...recs].flatMap((x) => [
+        ...STAFF_IDS.flatMap((k) => [
+          byId.get(x[k])?.name,
+          byId.get(x[k])?.shortName,
+        ]),
+        ...STAFF_NAMES.map((k) => x[k]),
+      ]);
+      words[r.id] = [
+        ...new Set([
+          r.number,
+          String(r.number || "").replace(/[^a-z0-9]/gi, ""),
+          r.name,
+          ...people,
+        ]),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+    });
+    return { found, words, first };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attendance, routes, staff, holidays, month, year, dayNotes]);
+  const activeFilter = routeFilter?.period === period ? routeFilter : null;
+  const searchWords = routeSearch.trim().toLowerCase().split(/\s+/);
+  const shownRoutes = activeRoutes.filter(
+    (r) =>
+      (!activeFilter || activeFilter.ids.includes(r.id)) &&
+      searchWords.every((w) => routeFinder.words[r.id]?.includes(w)),
+  );
+  const isFiltered = !!activeFilter || !!routeSearch.trim();
+  // Picking "To mark" or "To fix" goes to the first day that needs it
+  useEffect(() => {
+    if (!routeFilter?.goTo) return;
+    document
+      .getElementById(`att-day-${routeFilter.goTo}`)
+      ?.scrollIntoView({ block: "center", inline: "nearest" });
+  }, [routeFilter]);
+  const showAllRoutes = () => {
+    setRouteSearch("");
+    setRouteFilter(null);
+  };
+
   // Open cell editor
   const openCell = (date, route) => {
     const existing = getAtt(date, route.id);
@@ -1024,7 +1124,8 @@ export default function Attendance() {
   const bulkFillDay = (date) => {
     const dateStr = dateKey(date);
     const newRecords = [];
-    activeRoutes.forEach((r) => {
+    // Only the routes on screen — a filtered-out route isn't touched
+    shownRoutes.forEach((r) => {
       if (getAtt(date, r.id)) return;
       if (isHoliday(date, r.id)) return;
       if (isNonOperational(date, r.id)) return;
@@ -2437,6 +2538,81 @@ export default function Attendance() {
         }
       />
 
+      {/* ── Find routes ── */}
+      {activeRoutes.length > 0 && (
+        <div className="flex-shrink-0 border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 sm:px-4 py-2">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <input
+              type="search"
+              className="input w-full sm:w-64"
+              placeholder="Find a route, school or driver…"
+              aria-label="Find a route, school or driver"
+              value={routeSearch}
+              onChange={(e) => setRouteSearch(e.target.value)}
+            />
+            <div className="flex gap-1.5 overflow-x-auto">
+              {[
+                ["", "All", activeRoutes.length, "Every route this month"],
+                [
+                  "mark",
+                  "To mark",
+                  routeFinder.found.mark.length,
+                  "Routes with a day up to today that isn't marked",
+                ],
+                [
+                  "fix",
+                  "To fix",
+                  routeFinder.found.fix.length,
+                  "Routes with a red label: no PA or no price",
+                ],
+                [
+                  "different",
+                  "Different",
+                  routeFinder.found.different.length,
+                  "Routes with a changed price or rate, a cover PA, a note or an absent child",
+                ],
+              ].map(([key, label, count, hint]) => {
+                const on = (activeFilter?.key || "") === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    title={hint}
+                    aria-pressed={on}
+                    onClick={() =>
+                      setRouteFilter(
+                        key && !on
+                          ? {
+                              key,
+                              period,
+                              ids: routeFinder.found[key],
+                              goTo: routeFinder.first[key],
+                            }
+                          : null,
+                      )
+                    }
+                    className={`flex-shrink-0 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                      on
+                        ? "bg-blue-600 border-blue-600 text-white"
+                        : "bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
+                    }`}
+                  >
+                    {label} {count}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          {isFiltered && shownRoutes.length > 0 && (
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1.5">
+              Showing {shownRoutes.length} of {activeRoutes.length} routes. The
+              + and ✕ next to a date change only these; the buttons at the top
+              still cover every route.
+            </p>
+          )}
+        </div>
+      )}
+
       <div className="flex flex-1 overflow-hidden">
         {/* ── Main grid ── */}
         <div className="flex-1 overflow-auto">
@@ -2629,16 +2805,32 @@ export default function Attendance() {
                 description="Add active routes to start recording attendance."
               />
             </div>
+          ) : shownRoutes.length === 0 ? (
+            <div className="p-6 text-center text-sm text-gray-500 dark:text-gray-400">
+              <p>
+                {routeSearch.trim()
+                  ? `No route matches “${routeSearch.trim()}”${activeFilter ? " in this filter" : ""}.`
+                  : "Nothing here — all done."}
+              </p>
+              <button
+                className="btn-secondary text-sm mt-3"
+                onClick={showAllRoutes}
+              >
+                Show all routes
+              </button>
+            </div>
           ) : (
-            <table className="min-w-full text-xs border-separate border-spacing-0">
-              <thead className="sticky top-0 z-10">
+            <table
+              className={`${isFiltered ? "" : "min-w-full"} text-xs border-separate border-spacing-0`}
+            >
+              <thead className="sticky top-0 z-20">
                 <tr>
                   {/* Date column header */}
                   <th className="sticky left-0 z-20 bg-white dark:bg-gray-900 border-b border-r border-gray-200 dark:border-gray-700 px-3 py-2 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 w-28 min-w-[7rem]">
                     Date
                   </th>
                   {/* Route headers */}
-                  {activeRoutes.map((r) => (
+                  {shownRoutes.map((r) => (
                     <th
                       key={r.id}
                       className="bg-white dark:bg-gray-900 border-b border-r border-gray-200 dark:border-gray-700 px-2 py-2 text-center min-w-[80px] w-20 group/col"
@@ -2662,7 +2854,11 @@ export default function Attendance() {
               </thead>
               <tbody>
                 {workingDays.map((day) => (
-                  <tr key={dateKey(day)} className="group">
+                  <tr
+                    key={dateKey(day)}
+                    id={`att-day-${dateKey(day)}`}
+                    className="group"
+                  >
                     {/* Date cell */}
                     <td
                       className={`sticky left-0 z-10 border-b border-r border-gray-200 dark:border-gray-700 px-3 py-1.5 whitespace-nowrap ${
@@ -2682,13 +2878,12 @@ export default function Attendance() {
                           {fmtDate(day)}
                         </div>
                         {(() => {
-                          const unrecorded = activeRoutes.filter(
-                            (r) =>
-                              !getAtt(day, r.id) &&
-                              !isHoliday(day, r.id) &&
-                              !isNonOperational(day, r.id),
+                          // Only the routes on screen, so a filtered-out
+                          // route is never filled or cleared by mistake
+                          const unrecorded = shownRoutes.filter((r) =>
+                            needsMark(day, r),
                           ).length;
-                          const recorded = activeRoutes.filter(
+                          const recorded = shownRoutes.filter(
                             (r) => !!getAtt(day, r.id),
                           ).length;
                           return (
@@ -2752,7 +2947,7 @@ export default function Attendance() {
                                       if (!reason) return;
                                       const dateStr = dateKey(day);
                                       const newRecords = [];
-                                      activeRoutes.forEach((r) => {
+                                      shownRoutes.forEach((r) => {
                                         if (getAtt(day, r.id)) return;
                                         if (isHoliday(day, r.id)) return;
                                         if (isNonOperational(day, r.id)) return;
@@ -2813,21 +3008,21 @@ export default function Attendance() {
                                       confirmLabel: "Clear day",
                                     });
                                     if (!confirmed) return;
-                                    const toDelete = attendance.filter(
-                                      (a) =>
-                                        a.date === dateKey(day) &&
-                                        a.month === month &&
-                                        a.year === year,
+                                    const shown = new Set(
+                                      shownRoutes.map((r) => r.id),
                                     );
-                                    const ids = toDelete.map((a) => a.id);
+                                    const ids = attendance
+                                      .filter(
+                                        (a) =>
+                                          a.date === dateKey(day) &&
+                                          a.month === month &&
+                                          a.year === year &&
+                                          shown.has(a.routeId),
+                                      )
+                                      .map((a) => a.id);
                                     setAttendance(
                                       attendance.filter(
-                                        (a) =>
-                                          !(
-                                            a.date === dateKey(day) &&
-                                            a.month === month &&
-                                            a.year === year
-                                          ),
+                                        (a) => !ids.includes(a.id),
                                       ),
                                     );
                                     await deleteAttendanceRecords(ids);
@@ -2844,7 +3039,7 @@ export default function Attendance() {
                       </div>
                     </td>
                     {/* Route cells */}
-                    {activeRoutes.map((route) => {
+                    {shownRoutes.map((route) => {
                       const hol = isHoliday(day, route.id);
                       const att = getAtt(day, route.id);
                       const status = getCellStatus(att);
@@ -2948,7 +3143,7 @@ export default function Attendance() {
                   <td className="sticky left-0 z-10 bg-gray-50 dark:bg-gray-800/50 border-t-2 border-r border-gray-300 dark:border-gray-600 px-3 py-2 font-bold text-gray-900 dark:text-gray-100 text-xs">
                     Total days
                   </td>
-                  {activeRoutes.map((r) => (
+                  {shownRoutes.map((r) => (
                     <td
                       key={r.id}
                       className="border-t-2 border-r border-gray-300 dark:border-gray-600 px-2 py-2 text-center"
