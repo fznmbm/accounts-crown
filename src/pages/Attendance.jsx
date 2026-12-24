@@ -5,6 +5,7 @@ import PageHeader from "../components/PageHeader";
 import Modal, { FormField, FormGrid, ModalFooter } from "../components/Modal";
 import EmptyState from "../components/EmptyState";
 import DayCell from "../components/DayCell";
+import AttendanceDay from "../components/AttendanceDay";
 import { isMonthClosed } from "../lib/monthClose";
 import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
@@ -161,6 +162,19 @@ export default function Attendance() {
   // picked, so a route doesn't vanish while you're marking it
   const [routeSearch, setRouteSearch] = useState("");
   const [routeFilter, setRouteFilter] = useState(null);
+  // "day" lists one day's routes, "month" is the grid. Phones start on day
+  const [view, setViewState] = useState(
+    () =>
+      localStorage.getItem("att_view") ||
+      (window.innerWidth < 640 ? "day" : "month"),
+  );
+  const setView = (v) => {
+    setViewState(v);
+    localStorage.setItem("att_view", v);
+  };
+  const [dayPick, setDayPick] = useState(null); // { period, key }
+  const dayEdge = useRef(null); // "first" / "last" after stepping months
+  const [showTools, setShowTools] = useState(false); // phones: month buttons
 
   const [editing, setEditing] = useState(null); // { date, routeId }
   const [form, setForm] = useState(null);
@@ -845,10 +859,11 @@ export default function Attendance() {
   }, [attendance, routes, staff, holidays, month, year, dayNotes]);
   const activeFilter = routeFilter?.period === period ? routeFilter : null;
   const searchWords = routeSearch.trim().toLowerCase().split(/\s+/);
+  const matchesSearch = (r) =>
+    searchWords.every((w) => routeFinder.words[r.id]?.includes(w));
   const shownRoutes = activeRoutes.filter(
     (r) =>
-      (!activeFilter || activeFilter.ids.includes(r.id)) &&
-      searchWords.every((w) => routeFinder.words[r.id]?.includes(w)),
+      (!activeFilter || activeFilter.ids.includes(r.id)) && matchesSearch(r),
   );
   const isFiltered = !!activeFilter || !!routeSearch.trim();
   // Picking "To mark" or "To fix" goes to the first day that needs it
@@ -861,6 +876,130 @@ export default function Attendance() {
   const showAllRoutes = () => {
     setRouteSearch("");
     setRouteFilter(null);
+  };
+
+  // ── Day view ──────────────────────────────────────────────────────────────
+  const todayKey = dateKey(new Date());
+  const dayKeys = workingDays.map((d) => dateKey(d));
+  // This month opens on today (or the last working day); a past month on
+  // the first day still to mark
+  const startDay = () => {
+    const past = dayKeys.filter((k) => k <= todayKey);
+    if (past.length === 0) return dayKeys[0];
+    if (past.length < dayKeys.length || past.includes(todayKey))
+      return past[past.length - 1];
+    return routeFinder.first.mark || dayKeys[0];
+  };
+  const dayShown = dayKeys.includes(dayPick?.key) ? dayPick.key : startDay();
+  // Kept when picked, so marking a day doesn't move you to another one
+  useEffect(() => {
+    const edge = dayEdge.current;
+    dayEdge.current = null;
+    setDayPick({
+      period,
+      key:
+        edge === "first"
+          ? dayKeys[0]
+          : edge === "last"
+            ? dayKeys[dayKeys.length - 1]
+            : startDay(),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [period]);
+  const stepDay = (by) => {
+    const next = dayKeys[dayKeys.indexOf(dayShown) + by];
+    if (next) {
+      setDayPick({ period, key: next });
+      return;
+    }
+    // Past the end of the month: on to the next one, or back
+    const d = new Date(year, month + by, 1);
+    if (!YEARS.includes(d.getFullYear())) return;
+    dayEdge.current = by > 0 ? "first" : "last";
+    setMonth(d.getMonth());
+    setYear(d.getFullYear());
+    localStorage.setItem("att_month", d.getMonth());
+    localStorage.setItem("att_year", d.getFullYear());
+  };
+  /** One route on the day shown, and which part of the list it goes in */
+  const dayItem = (day, r) => {
+    const recorded = getAtt(day, r.id);
+    const base = { route: r, lines: [], hasNote: false };
+    if (isHoliday(day, r.id)) {
+      const type = getHolidayType(day, r.id);
+      return {
+        ...base,
+        group: "closed",
+        label: HOL_LABEL[type] || "Holiday",
+        lines: [holidayFor(dateKey(day), r.id)?.label]
+          .filter(Boolean)
+          .map((text) => ({ text, tone: "quiet" })),
+        style: HOL_STYLE[type] || STATUS_STYLE.no_run_yellow,
+      };
+    }
+    if (isNonOperational(day, r.id)) {
+      if (recorded && offRun(day, r))
+        return {
+          ...base,
+          group: "fix",
+          label: `⚠ ${getCellLabel(recorded, r)}`,
+          lines: [{ text: "Outside run days", tone: "alert" }],
+          style: STATUS_STYLE.no_run_red,
+          onOpen: () => openCell(day, r),
+        };
+      return {
+        ...base,
+        group: "off",
+        label: offRun(day, r) || "—",
+        style: STATUS_STYLE.no_run_dark,
+      };
+    }
+    const onOpen = () => openCell(day, r);
+    if (!recorded) {
+      const am = cellName(r.primaryDriverId, "");
+      const pm = r.splitStaff ? cellName(r.pmDriverId, "") : "";
+      return {
+        ...base,
+        group: "mark",
+        noDriver: !am,
+        label: am
+          ? `${pm && pm !== am ? `${am}/${pm}` : am}?`
+          : "No regular driver",
+        style:
+          "border-dashed border-gray-300 dark:border-gray-600 text-gray-500 dark:text-gray-400",
+        onOpen,
+      };
+    }
+    const d = cellDetail(day, r, recorded);
+    const group =
+      recorded.status === "no_run"
+        ? "closed"
+        : d.lines.some((l) => l.tone === "alert")
+          ? "fix"
+          : d.hasNote ||
+              recorded.status === "half_day" ||
+              d.lines.some((l) => l.tone !== "quiet") ||
+              payPeople(r, recorded).length > 0
+            ? "different"
+            : "usual";
+    return {
+      ...base,
+      group,
+      label: getCellLabel(recorded, r),
+      lines: d.lines,
+      hasNote: d.hasNote,
+      style: STATUS_STYLE[getCellStatus(recorded)],
+      onOpen,
+    };
+  };
+  const markUsual = async (day, list) => {
+    const ok = await showConfirm({
+      title: `Mark ${list.length} route${list.length !== 1 ? "s" : ""} as usual?`,
+      message: `${fmtDate(day)}: ran with ${list.length !== 1 ? "their" : "its"} regular driver and PA.`,
+      type: "info",
+      confirmLabel: "Mark as usual",
+    });
+    if (ok) bulkFillDay(day, list);
   };
 
   // Open cell editor
@@ -1121,11 +1260,11 @@ export default function Attendance() {
     }
   };
 
-  const bulkFillDay = (date) => {
+  const bulkFillDay = (date, list = shownRoutes) => {
     const dateStr = dateKey(date);
     const newRecords = [];
     // Only the routes on screen — a filtered-out route isn't touched
-    shownRoutes.forEach((r) => {
+    list.forEach((r) => {
       if (getAtt(date, r.id)) return;
       if (isHoliday(date, r.id)) return;
       if (isNonOperational(date, r.id)) return;
@@ -2404,136 +2543,150 @@ export default function Attendance() {
                 </option>
               ))}
             </select>
+            {/* Phones: the month buttons fold away to leave room to mark */}
             <button
-              className="btn-secondary text-sm"
-              onClick={generateFromSchedule}
+              className="btn-secondary text-sm sm:hidden"
+              aria-expanded={showTools}
+              onClick={() => setShowTools((v) => !v)}
             >
-              📅 Generate schedule
+              {showTools ? "Hide month tools" : "Month tools"}
             </button>
-            <button
-              className="btn-secondary text-sm"
-              onClick={copyFromPreviousMonth}
+            <div
+              className={`${showTools ? "flex" : "hidden"} w-full flex-wrap gap-2 sm:contents`}
             >
-              ⬆ Copy prev month
-            </button>
-            <button
-              className="btn-secondary text-sm"
-              onClick={async () => {
-                const unrecorded = workingDays.filter((d) =>
-                  activeRoutes.some(
-                    (r) =>
-                      !getAtt(d, r.id) &&
-                      !isHoliday(d, r.id) &&
-                      !isNonOperational(d, r.id),
-                  ),
-                );
-                if (unrecorded.length === 0) {
-                  toast.info("All days already recorded.");
-                  return;
-                }
-                const confirmed = await showConfirm({
-                  title: `Fill ${unrecorded.length} unrecorded day${unrecorded.length !== 1 ? "s" : ""}?`,
-                  message: `Mark all unrecorded days across ${activeRoutes.length} routes as ran with regular drivers.`,
-                  type: "info",
-                  confirmLabel: "Fill month",
-                });
-                if (!confirmed) return;
+              <button
+                className="btn-secondary text-sm"
+                onClick={generateFromSchedule}
+              >
+                📅 Generate schedule
+              </button>
+              <button
+                className="btn-secondary text-sm"
+                onClick={copyFromPreviousMonth}
+              >
+                ⬆ Copy prev month
+              </button>
+              <button
+                className="btn-secondary text-sm"
+                onClick={async () => {
+                  const unrecorded = workingDays.filter((d) =>
+                    activeRoutes.some(
+                      (r) =>
+                        !getAtt(d, r.id) &&
+                        !isHoliday(d, r.id) &&
+                        !isNonOperational(d, r.id),
+                    ),
+                  );
+                  if (unrecorded.length === 0) {
+                    toast.info("All days already recorded.");
+                    return;
+                  }
+                  const confirmed = await showConfirm({
+                    title: `Fill ${unrecorded.length} unrecorded day${unrecorded.length !== 1 ? "s" : ""}?`,
+                    message: `Mark all unrecorded days across ${activeRoutes.length} routes as ran with regular drivers.`,
+                    type: "info",
+                    confirmLabel: "Fill month",
+                  });
+                  if (!confirmed) return;
 
-                // Collect ALL new records first then save once
-                const allNewRecords = [];
-                unrecorded.forEach((date) => {
-                  const dateStr = dateKey(date);
-                  activeRoutes.forEach((r) => {
-                    const existing = getAtt(date, r.id);
-                    if (existing) return;
-                    if (isHoliday(date, r.id)) return;
-                    if (isNonOperational(date, r.id)) return;
-                    const primaryDriver = staff.find(
-                      (s) => s.id === r.primaryDriverId,
-                    );
-                    const primaryPA = staff.find((s) => s.id === r.primaryPAId);
-                    const routePupils = pupils.filter(
-                      (p) => p.routeId === r.id && p.status === "active",
-                    );
-                    allNewRecords.push({
-                      id: uid(),
-                      month,
-                      year,
-                      date: dateStr,
-                      routeId: r.id,
-                      routeNumber: r.number,
-                      status: "ran",
-                      daysValue: 1,
-                      driverId: r.primaryDriverId || "",
-                      driverName: primaryDriver?.name || "",
-                      isCoverDriver: false,
-                      amDriverId: null,
-                      amDriverName: null,
-                      pmDriverId: null,
-                      pmDriverName: null,
-                      paId: r.primaryPAId || "",
-                      paName: primaryPA?.name || "",
-                      isCoverPA: false,
-                      childrenAttendance: routePupils.map((p) => ({
-                        childId: p.id,
-                        name: `${p.firstName} ${p.lastName}`,
-                        attended: true,
-                        absenceReason: "",
-                      })),
-                      noRunReason: "",
-                      notes: "",
-                      createdAt: Date.now(),
+                  // Collect ALL new records first then save once
+                  const allNewRecords = [];
+                  unrecorded.forEach((date) => {
+                    const dateStr = dateKey(date);
+                    activeRoutes.forEach((r) => {
+                      const existing = getAtt(date, r.id);
+                      if (existing) return;
+                      if (isHoliday(date, r.id)) return;
+                      if (isNonOperational(date, r.id)) return;
+                      const primaryDriver = staff.find(
+                        (s) => s.id === r.primaryDriverId,
+                      );
+                      const primaryPA = staff.find(
+                        (s) => s.id === r.primaryPAId,
+                      );
+                      const routePupils = pupils.filter(
+                        (p) => p.routeId === r.id && p.status === "active",
+                      );
+                      allNewRecords.push({
+                        id: uid(),
+                        month,
+                        year,
+                        date: dateStr,
+                        routeId: r.id,
+                        routeNumber: r.number,
+                        status: "ran",
+                        daysValue: 1,
+                        driverId: r.primaryDriverId || "",
+                        driverName: primaryDriver?.name || "",
+                        isCoverDriver: false,
+                        amDriverId: null,
+                        amDriverName: null,
+                        pmDriverId: null,
+                        pmDriverName: null,
+                        paId: r.primaryPAId || "",
+                        paName: primaryPA?.name || "",
+                        isCoverPA: false,
+                        childrenAttendance: routePupils.map((p) => ({
+                          childId: p.id,
+                          name: `${p.firstName} ${p.lastName}`,
+                          attended: true,
+                          absenceReason: "",
+                        })),
+                        noRunReason: "",
+                        notes: "",
+                        createdAt: Date.now(),
+                      });
                     });
                   });
-                });
-                if (allNewRecords.length > 0)
-                  setAttendance([...attendance, ...allNewRecords]);
-              }}
-            >
-              Fill month
-            </button>
-            <button
-              className="btn-ghost text-sm text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
-              onClick={async () => {
-                const monthRecords = attendance.filter(
-                  (a) => a.month === month && a.year === year,
-                );
-                if (monthRecords.length === 0) {
-                  toast.info("No records to clear this month.");
-                  return;
-                }
-                const confirmed = await showConfirm({
-                  title: `Clear all ${monthRecords.length} records?`,
-                  message: `Permanently deletes all attendance records for ${MONTHS[month]} ${year}. This cannot be undone.`,
-                  type: "warning",
-                  confirmLabel: "Yes, clear all",
-                });
-                if (!confirmed) return;
-                const ids = monthRecords.map((a) => a.id);
-                const remaining = attendance.filter(
-                  (a) => !(a.month === month && a.year === year),
-                );
-                setAttendance(remaining);
-                await deleteAttendanceRecords(ids);
-                toast.success(
-                  `${monthRecords.length} attendance records cleared.`,
-                );
-              }}
-            >
-              Clear month
-            </button>
-            <button
-              className="btn-secondary text-sm lg:hidden"
-              onClick={() => setShowSummary(true)}
-            >
-              👥 Driver days
-            </button>
-            <button
-              className="btn-primary text-sm"
-              onClick={generateAllocations}
-            >
-              → Generate allocations
-            </button>
+                  if (allNewRecords.length > 0)
+                    setAttendance([...attendance, ...allNewRecords]);
+                }}
+              >
+                Fill month
+              </button>
+              <button
+                className="btn-ghost text-sm text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                onClick={async () => {
+                  const monthRecords = attendance.filter(
+                    (a) => a.month === month && a.year === year,
+                  );
+                  if (monthRecords.length === 0) {
+                    toast.info("No records to clear this month.");
+                    return;
+                  }
+                  const confirmed = await showConfirm({
+                    title: `Clear all ${monthRecords.length} records?`,
+                    message: `Permanently deletes all attendance records for ${MONTHS[month]} ${year}. This cannot be undone.`,
+                    type: "warning",
+                    confirmLabel: "Yes, clear all",
+                  });
+                  if (!confirmed) return;
+                  const ids = monthRecords.map((a) => a.id);
+                  const remaining = attendance.filter(
+                    (a) => !(a.month === month && a.year === year),
+                  );
+                  setAttendance(remaining);
+                  await deleteAttendanceRecords(ids);
+                  toast.success(
+                    `${monthRecords.length} attendance records cleared.`,
+                  );
+                }}
+              >
+                Clear month
+              </button>
+              <button
+                className="btn-secondary text-sm lg:hidden"
+                onClick={() => setShowSummary(true)}
+              >
+                👥 Driver days
+              </button>
+              <button
+                className="btn-primary text-sm"
+                onClick={generateAllocations}
+              >
+                → Generate allocations
+              </button>
+            </div>
           </div>
         }
       />
@@ -2550,7 +2703,29 @@ export default function Attendance() {
               value={routeSearch}
               onChange={(e) => setRouteSearch(e.target.value)}
             />
-            <div className="flex gap-1.5 overflow-x-auto">
+            <div className="flex flex-shrink-0 rounded-lg border border-gray-200 dark:border-gray-700 p-0.5">
+              {[
+                ["day", "Day"],
+                ["month", "Month"],
+              ].map(([v, label]) => (
+                <button
+                  key={v}
+                  type="button"
+                  aria-pressed={view === v}
+                  onClick={() => setView(v)}
+                  className={`flex-1 px-4 py-2 sm:py-1 rounded-md text-xs font-semibold ${
+                    view === v
+                      ? "bg-blue-600 text-white"
+                      : "text-gray-600 dark:text-gray-300"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div
+              className={`${view === "month" ? "flex" : "hidden"} gap-1.5 overflow-x-auto`}
+            >
               {[
                 ["", "All", activeRoutes.length, "Every route this month"],
                 [
@@ -2603,7 +2778,7 @@ export default function Attendance() {
               })}
             </div>
           </div>
-          {isFiltered && shownRoutes.length > 0 && (
+          {view === "month" && isFiltered && shownRoutes.length > 0 && (
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-1.5">
               Showing {shownRoutes.length} of {activeRoutes.length} routes. The
               + and ✕ next to a date change only these; the buttons at the top
@@ -2805,6 +2980,28 @@ export default function Attendance() {
                 description="Add active routes to start recording attendance."
               />
             </div>
+          ) : view === "day" ? (
+            <AttendanceDay
+              days={workingDays.map((d) => ({
+                key: dateKey(d),
+                label: fmtDate(d),
+                toMark:
+                  dateKey(d) <= todayKey
+                    ? activeRoutes.filter((r) => needsMark(d, r)).length
+                    : 0,
+              }))}
+              dayKey={dayShown}
+              todayKey={todayKey}
+              onDay={(key) => setDayPick({ period, key })}
+              onStep={stepDay}
+              items={activeRoutes
+                .filter(matchesSearch)
+                .map((r) => dayItem(workingDays[dayKeys.indexOf(dayShown)], r))}
+              searching={!!routeSearch.trim()}
+              onMarkUsual={(list) =>
+                markUsual(workingDays[dayKeys.indexOf(dayShown)], list)
+              }
+            />
           ) : shownRoutes.length === 0 ? (
             <div className="p-6 text-center text-sm text-gray-500 dark:text-gray-400">
               <p>
