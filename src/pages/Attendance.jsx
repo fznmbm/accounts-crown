@@ -6,6 +6,7 @@ import Modal, { FormField, FormGrid, ModalFooter } from "../components/Modal";
 import EmptyState from "../components/EmptyState";
 import DayCell from "../components/DayCell";
 import AttendanceDay from "../components/AttendanceDay";
+import AttendanceRoute from "../components/AttendanceRoute";
 import { isMonthClosed } from "../lib/monthClose";
 import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
@@ -38,6 +39,7 @@ import {
   legRateOn,
   weekdayBands,
   withBandDays,
+  dayUnits,
 } from "../lib/allocationCalc";
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri"];
@@ -170,8 +172,10 @@ export default function Attendance() {
   );
   const setView = (v) => {
     setViewState(v);
-    localStorage.setItem("att_view", v);
+    // A route is something you look up, so it isn't where the page opens
+    if (v !== "route") localStorage.setItem("att_view", v);
   };
+  const [routePick, setRoutePick] = useState(null); // route id, route view
   const [dayPick, setDayPick] = useState(null); // { period, key }
   const dayEdge = useRef(null); // "first" / "last" after stepping months
   const [showTools, setShowTools] = useState(false); // phones: month buttons
@@ -445,7 +449,11 @@ export default function Attendance() {
   // The last price this person got on this route for this kind of shift —
   // only from a day on the same rate (not from before a rate band, or from
   // a weekday with its own band)
-  const lastPrice = (route, key, who, date) => {
+  // A half day is half the price, so it's scaled to the day being priced
+  const lastPrice = (route, key, who, day) => {
+    const date = day.date;
+    const part = (a) =>
+      (key === "driver" || key === "pa") && a.status === "half_day" ? 0.5 : 1;
     const role = /pa/i.test(key) ? "pa" : "driver";
     const rateNow = rateOn(route, date, role);
     const prev = attendance
@@ -459,7 +467,9 @@ export default function Attendance() {
           rateOn(route, a.date, role) === rateNow,
       )
       .sort((a, b) => (a.date < b.date ? 1 : -1))[0];
-    return prev ? Number(prev.payRates[key]) : null;
+    return prev
+      ? r2((Number(prev.payRates[key]) / part(prev)) * part(day))
+      : null;
   };
   /**
    * A day with the weekday band it really uses (_band, _moved) — a band
@@ -549,7 +559,7 @@ export default function Attendance() {
     const r = routes.find((x) => x.id === f.routeId) || {};
     const def = dayDefaults(r, f);
     return payPeople(r, f).map(([key, label, who]) => {
-      const last = lastPrice(r, key, who, f.date);
+      const last = lastPrice(r, key, who, f);
       return {
         key,
         label,
@@ -697,7 +707,7 @@ export default function Attendance() {
               const price = numOrNull(v);
               const who = whoFor(a, key);
               if (price == null || !who || who === "x:") return;
-              const last = lastPrice(r, key, who, a.date);
+              const last = lastPrice(r, key, who, a);
               const was = last ?? r2(def[key]);
               if (Math.abs(price - was) < 0.005) return;
               add(
@@ -990,6 +1000,56 @@ export default function Attendance() {
       hasNote: d.hasNote,
       style: STATUS_STYLE[getCellStatus(recorded)],
       onOpen,
+    };
+  };
+  // ── Route view ────────────────────────────────────────────────────────────
+  const routeChoices = activeRoutes.filter(matchesSearch);
+  const routeShown =
+    routeChoices.find((r) => r.id === routePick) || routeChoices[0] || null;
+  /** The route's month as calendar days, and who worked it */
+  const routeMonth = (r) => {
+    const recs = routeMonthRecords(attendance, r, month, year);
+    const ops = r.operationalDays || [1, 2, 3, 4, 5];
+    const days = getAllDays(month, year)
+      .filter((d) => {
+        const dow = d.getDay();
+        return (dow > 0 && dow < 6) || ops.includes(dow);
+      })
+      .map((d) => {
+        const key = dateKey(d);
+        const item = dayItem(d, r);
+        // A day still to come has nobody to chase yet
+        if (item.group === "mark" && key > todayKey) item.label = "";
+        // Narrow columns: "EXT:" goes on its own line
+        if (item.label.includes("EXT:")) {
+          item.label = item.label.replace("EXT:", "");
+          item.lines = [{ text: "External", tone: "quiet" }, ...item.lines];
+        }
+        return { key, dow: d.getDay(), num: d.getDate(), item };
+      });
+    const people = {};
+    // The same split of each day that pay uses (halves on a split run)
+    recs.flatMap(dayUnits).forEach((u) => {
+      if (!u.staffId && !u.name) return;
+      const key = `${u.role}:${u.staffId || u.name.trim().toLowerCase()}`;
+      const p = (people[key] = people[key] || {
+        key,
+        role: u.role,
+        name: cellName(u.staffId, u.name) || "?",
+        days: 0,
+        dates: new Set(),
+      });
+      p.days += u.days;
+      p.dates.add(u.date);
+    });
+    return {
+      days,
+      total: recs.reduce((t, a) => t + (a.daysValue ?? 1), 0),
+      toMark: days.filter((d) => d.item.group === "mark" && d.key <= todayKey)
+        .length,
+      people: Object.values(people).sort(
+        (a, b) => a.role.localeCompare(b.role) || b.days - a.days,
+      ),
     };
   };
   const markUsual = async (day, list) => {
@@ -2383,9 +2443,11 @@ export default function Attendance() {
         if (a.amDriverId || a.amDriverName) {
           addDays(a.amDriverId, a.amDriverName, a.routeNumber, 0.5);
         }
-        // PM driver gets 0.5
+        // PM driver gets 0.5 — left empty, the AM driver did both halves
         if (a.pmDriverId || a.pmDriverName) {
           addDays(a.pmDriverId, a.pmDriverName, a.routeNumber, 0.5);
+        } else {
+          addDays(a.amDriverId, a.amDriverName, a.routeNumber, 0.5);
         }
       } else {
         addDays(a.driverId, a.driverName, a.routeNumber, daysVal);
@@ -2706,6 +2768,7 @@ export default function Attendance() {
             <div className="flex flex-shrink-0 rounded-lg border border-gray-200 dark:border-gray-700 p-0.5">
               {[
                 ["day", "Day"],
+                ["route", "Route"],
                 ["month", "Month"],
               ].map(([v, label]) => (
                 <button
@@ -2980,6 +3043,17 @@ export default function Attendance() {
                 description="Add active routes to start recording attendance."
               />
             </div>
+          ) : view === "route" ? (
+            <AttendanceRoute
+              routes={routeChoices}
+              route={routeShown}
+              onRoute={setRoutePick}
+              todayKey={todayKey}
+              onBulk={() => openBulkAssign(routeShown)}
+              {...(routeShown
+                ? routeMonth(routeShown)
+                : { days: [], people: [], total: 0, toMark: 0 })}
+            />
           ) : view === "day" ? (
             <AttendanceDay
               days={workingDays.map((d) => ({
@@ -3032,12 +3106,22 @@ export default function Attendance() {
                       key={r.id}
                       className="bg-white dark:bg-gray-900 border-b border-r border-gray-200 dark:border-gray-700 px-2 py-2 text-center min-w-[80px] w-20 group/col"
                     >
-                      <div className="font-semibold text-gray-900 dark:text-gray-100 truncate">
-                        {r.number}
-                      </div>
-                      <div className="text-gray-400 dark:text-gray-500 truncate text-[10px]">
-                        {r.name?.split(" ")[0]}
-                      </div>
+                      <button
+                        type="button"
+                        title={`${r.name || ""} — see this route's month`}
+                        onClick={() => {
+                          setRoutePick(r.id);
+                          setView("route");
+                        }}
+                        className="block w-full hover:underline"
+                      >
+                        <span className="block font-semibold text-gray-900 dark:text-gray-100 truncate">
+                          {r.number}
+                        </span>
+                        <span className="block text-gray-400 dark:text-gray-500 truncate text-[10px]">
+                          {r.name?.split(" ")[0]}
+                        </span>
+                      </button>
                       <button
                         onClick={() => openBulkAssign(r)}
                         title="Bulk assign driver for this route"

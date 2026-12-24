@@ -429,7 +429,7 @@ const hasDayPrices = (records) =>
 
 /** The pieces of work on one day: { role, leg, staffId, name, isExternal,
  *  days, price } — leg "day" | "am" | "pm"; price = recorded pay or null */
-function dayUnits(a) {
+export function dayUnits(a) {
   const out = [];
   const push = (role, leg, staffId, name, isExternal, days, price) => {
     if (!staffId && !name) return;
