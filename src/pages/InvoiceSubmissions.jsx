@@ -14,6 +14,7 @@ import {
 } from "../lib/utils";
 import { getExpectedSubmissions, claimDueDate } from "../lib/monthStatus";
 import { checkClaim, dayLabel, itemsText } from "../lib/claimCheck";
+import { downloadFile, sendFile, waNumber } from "../lib/shareFile";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import DocumentUploader from "../components/DocumentUploader";
@@ -502,15 +503,6 @@ export default function InvoiceSubmissions() {
       (a) => a.action === "reminder" && a.entityId === reminderId(p),
     )?.createdAt;
 
-  // UK mobile → WhatsApp format (07… → 447…)
-  const waNumber = (phone) => {
-    let d = String(phone || "").replace(/[^\d+]/g, "");
-    if (d.startsWith("+")) d = d.slice(1);
-    else if (d.startsWith("00")) d = d.slice(2);
-    else if (d.startsWith("0")) d = "44" + d.slice(1);
-    return d.length >= 10 ? d : "";
-  };
-
   const ensureToken = async (p) => {
     const existing = portalTokens.find(
       (t) => t.staffId === p.staffId && t.active,
@@ -579,35 +571,16 @@ export default function InvoiceSubmissions() {
       },
     );
 
-  const downloadStatement = (sub) => {
-    const file = statementFile(sub);
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(file);
-    a.download = file.name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  };
+  const downloadStatement = (sub) => downloadFile(statementFile(sub));
 
-  // Phones: share the PDF straight into WhatsApp. Computers: download it and
-  // open their WhatsApp chat, ready to attach.
   const sendStatement = async (sub) => {
-    const file = statementFile(sub);
-    const text = `Hi ${String(sub.staffName || "").split(" ")[0]}, here is your statement for ${MONTHS[sub.month]} ${sub.year} from ${settings?.companyName || "us"}. No invoice is needed from you for this month.`;
-    if (navigator.canShare?.({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file], text });
-        return;
-      } catch (e) {
-        if (e.name === "AbortError") return;
-      }
-    }
-    downloadStatement(sub);
-    const number = waNumber(staffById.get(sub.staffId)?.phone);
-    window.open(
-      `https://wa.me/${number}?text=${encodeURIComponent(text + " (PDF attached)")}`,
-      "_blank",
-    );
-    toast.info("Statement downloaded — attach it in the WhatsApp chat.");
+    const how = await sendFile({
+      file: statementFile(sub),
+      phone: staffById.get(sub.staffId)?.phone,
+      text: `Hi ${String(sub.staffName || "").split(" ")[0]}, here is your statement for ${MONTHS[sub.month]} ${sub.year} from ${settings?.companyName || "us"}. No invoice is needed from you for this month.`,
+    });
+    if (how === "downloaded")
+      toast.info("Statement downloaded — attach it in the WhatsApp chat.");
   };
 
   const saveOfficeRecord = async () => {

@@ -8,6 +8,7 @@ import MetricCard from "./MetricCard";
 import EmptyState from "./EmptyState";
 import NotesBanner from "./NotesBanner";
 import MarkPaid from "./MarkPaid";
+import SendSlips from "./SendSlips";
 import { getPayables } from "../lib/monthStatus";
 import { categoryLabel } from "./DeductionsPanel";
 import {
@@ -56,6 +57,7 @@ export default function PayRun({ onPay, routesFor }) {
   const [openKey, setOpenKey] = useState(null);
   const [ticked, setTicked] = useState([]); // keys of people to mark as paid
   const [marking, setMarking] = useState(null); // …and the check before saving
+  const [slips, setSlips] = useState(null); // payments just made, slips to send
 
   const { rows, summary } = useMemo(
     () =>
@@ -602,12 +604,14 @@ export default function PayRun({ onPay, routesFor }) {
           year={year}
           routesFor={routesFor}
           onClose={() => setMarking(null)}
-          onSaved={() => {
+          onSaved={(made) => {
             setMarking(null);
             setTicked([]);
+            setSlips(made);
           }}
         />
       )}
+      {slips && <SendSlips list={slips} onClose={() => setSlips(null)} />}
     </div>
   );
 }

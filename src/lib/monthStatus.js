@@ -34,6 +34,7 @@ function collectEarnings(allocations, staffById, include = () => true) {
     routeLabel,
     role,
     days,
+    rate,
     amount,
     month,
     year,
@@ -59,7 +60,15 @@ function collectEarnings(allocations, staffById, include = () => true) {
     }
     if (CATEGORY_RANK[category] > CATEGORY_RANK[p.category])
       p.category = category;
-    p.lines.push({ routeLabel, role, days: num(days), amount, month, year });
+    p.lines.push({
+      routeLabel,
+      role,
+      days: num(days),
+      rate: num(rate),
+      amount,
+      month,
+      year,
+    });
     p.expectedAmount = round2(p.expectedAmount + amount);
   };
 
@@ -79,6 +88,7 @@ function collectEarnings(allocations, staffById, include = () => true) {
         routeLabel,
         role: "Driver",
         days: a.regularDays,
+        rate: a.regularRate,
         amount: num(a.regularAmount) + additive,
         month,
         year,
@@ -94,6 +104,7 @@ function collectEarnings(allocations, staffById, include = () => true) {
         routeLabel,
         role: "PA",
         days: a.paDays,
+        rate: a.paRate,
         amount: a.paAmount,
         month,
         year,
@@ -112,6 +123,7 @@ function collectEarnings(allocations, staffById, include = () => true) {
           routeLabel,
           role: c.role === "pa" ? "Cover PA" : "Cover",
           days: c.days,
+          rate: c.rate,
           amount: c.amount,
           month,
           year,
@@ -126,6 +138,7 @@ function collectEarnings(allocations, staffById, include = () => true) {
         routeLabel,
         role: "Cover",
         days: a.tempDays,
+        rate: a.tempRate,
         amount: a.tempAmount,
         month,
         year,
@@ -143,6 +156,7 @@ function collectEarnings(allocations, staffById, include = () => true) {
           routeLabel,
           role: e.description || "Extra",
           days: e.days,
+          rate: e.rate,
           amount: e.amount,
           month,
           year,

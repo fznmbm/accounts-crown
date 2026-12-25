@@ -7,6 +7,7 @@ import EmptyState from "../components/EmptyState";
 import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
 import PayRun from "../components/PayRun";
+import SendSlips from "../components/SendSlips";
 import NotesBanner from "../components/NotesBanner";
 import { makeLink } from "../lib/notes";
 import DeductionsPanel, { categoryLabel } from "../components/DeductionsPanel";
@@ -85,6 +86,7 @@ export default function Payments() {
   };
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [slipFor, setSlipFor] = useState(null); // payment whose slip is open
   const [form, setForm] = useState(EMPTY);
   // true once the user types their own amount — stop auto-filling it
   const [amountTouched, setAmountTouched] = useState(false);
@@ -588,8 +590,8 @@ export default function Payments() {
               />
             ) : (
               <>
-                {/* Phones: one card per payment */}
-                <div className="md:hidden space-y-2">
+                {/* Phones and tablets: one card per payment */}
+                <div className="lg:hidden space-y-2">
                   {filtered.map((p) => (
                     <div key={p.id} className="card p-4">
                       <div className="flex items-start justify-between gap-3">
@@ -629,6 +631,12 @@ export default function Payments() {
                       </div>
                       {renderPaymentNotes(p)}
                       <div className="flex gap-1 mt-2 -ml-2">
+                        <button
+                          className="btn-ghost"
+                          onClick={() => setSlipFor([p])}
+                        >
+                          Slip
+                        </button>
                         <button className="btn-ghost" onClick={() => edit(p)}>
                           Edit
                         </button>
@@ -643,8 +651,8 @@ export default function Payments() {
                   ))}
                 </div>
 
-                {/* Tablets and desktop: table */}
-                <div className="hidden md:block card overflow-hidden">
+                {/* Desktop: table */}
+                <div className="hidden lg:block card overflow-x-auto">
                   <table className="min-w-full">
                     <thead>
                       <tr className="thead-row">
@@ -708,6 +716,12 @@ export default function Payments() {
                             <div className="flex gap-1">
                               <button
                                 className="btn-ghost"
+                                onClick={() => setSlipFor([p])}
+                              >
+                                Slip
+                              </button>
+                              <button
+                                className="btn-ghost"
                                 onClick={() => edit(p)}
                               >
                                 Edit
@@ -730,6 +744,8 @@ export default function Payments() {
           </div>
         </>
       )}
+
+      {slipFor && <SendSlips list={slipFor} onClose={() => setSlipFor(null)} />}
 
       {showModal && (
         <Modal

@@ -100,7 +100,7 @@ export default function MarkPaid({
           "The payments were saved, but the deductions weren't marked. Open the Deductions tab and check them.",
           { duration: 15000 },
         );
-        onSaved();
+        onSaved(records);
         return;
       }
     }
@@ -111,7 +111,7 @@ export default function MarkPaid({
           : ""
       }`,
     );
-    onSaved();
+    onSaved(records);
   };
 
   return (
