@@ -25,6 +25,8 @@ import {
   deleteReceipt,
   RECEIPT_ACCEPT,
 } from "../lib/receipts";
+import ReceiptScanner from "../components/ReceiptScanner";
+import { isPhoto } from "../lib/scan";
 import { NOT_ON_VAT_DEFAULT, CAPITAL_ASSET_MIN } from "../lib/vat";
 
 // Business expenses (Phase 2, P2-06 / P2-08). You type the gross (what you
@@ -136,6 +138,7 @@ export default function Expenses() {
 
   // ── Receipt (uploaded straight away, kept only if the form is saved) ──
   const [uploading, setUploading] = useState(false);
+  const [scanning, setScanning] = useState(null); // photo being scanned
   // A receipt uploaded in this form that isn't saved on the expense yet
   const isNewUpload = (path) => !!path && path !== editing?.receiptPath;
 
@@ -159,7 +162,8 @@ export default function Expenses() {
   const pickReceipt = (e) => {
     const file = e.target.files?.[0];
     e.target.value = ""; // lets the same file be picked again
-    addReceipt(file);
+    if (isPhoto(file)) setScanning(file);
+    else addReceipt(file);
   };
   const removeReceiptFromForm = () => {
     if (isNewUpload(form.receiptPath))
@@ -956,7 +960,7 @@ export default function Expenses() {
                 <div className="space-y-2">
                   <div className="flex flex-wrap gap-2">
                     <label className="btn-secondary text-sm cursor-pointer sm:hidden">
-                      📷 Take photo
+                      📷 Scan receipt
                       <input
                         type="file"
                         accept="image/*"
@@ -976,7 +980,8 @@ export default function Expenses() {
                     </label>
                   </div>
                   <p className="text-xs text-gray-400 dark:text-gray-500">
-                    Photo or PDF. Photos are made smaller automatically.
+                    Photos are straightened and cleaned up for you. PDFs are
+                    fine too.
                   </p>
                 </div>
               )}
@@ -1105,6 +1110,16 @@ export default function Expenses() {
             </button>
           </ModalFooter>
         </Modal>
+      )}
+      {scanning && (
+        <ReceiptScanner
+          file={scanning}
+          onCancel={() => setScanning(null)}
+          onDone={(file) => {
+            setScanning(null);
+            addReceipt(file);
+          }}
+        />
       )}
     </div>
   );
