@@ -494,7 +494,7 @@ export default function Payments() {
 
       {tab === "payrun" && (
         <div className="page-body">
-          <PayRun onPay={payFromRun} />
+          <PayRun onPay={payFromRun} routesFor={routesFor} />
         </div>
       )}
       {tab === "deductions" && (
