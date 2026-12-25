@@ -15,6 +15,8 @@ import {
   fetchReceipt,
   RECEIPT_ACCEPT,
 } from "../lib/receipts";
+import ReceiptScanner from "../components/ReceiptScanner";
+import { isPhoto } from "../lib/scan";
 import {
   BILL_TYPES,
   VEHICLES,
@@ -126,6 +128,7 @@ export default function HomeMileage() {
   const [billEditing, setBillEditing] = useState(null); // bill or "new"
   const [bf, setBf] = useState(EMPTY_BILL);
   const [uploading, setUploading] = useState(false);
+  const [scanning, setScanning] = useState(null); // photo being scanned
   const bset = (k) => (e) => setBf((p) => ({ ...p, [k]: e.target.value }));
   const newUpload = (path) =>
     !!path && path !== (billEditing !== "new" && billEditing?.receiptPath);
@@ -138,9 +141,13 @@ export default function HomeMileage() {
     );
     setBillEditing(b || "new");
   };
-  const pickPhoto = async (e) => {
+  const pickPhoto = (e) => {
     const file = e.target.files?.[0];
     e.target.value = "";
+    if (isPhoto(file)) setScanning(file);
+    else addPhoto(file);
+  };
+  const addPhoto = async (file) => {
     if (!file) return;
     setUploading(true);
     try {
@@ -860,6 +867,17 @@ export default function HomeMileage() {
           </>
         )}
       </div>
+
+      {scanning && (
+        <ReceiptScanner
+          file={scanning}
+          onCancel={() => setScanning(null)}
+          onDone={(file) => {
+            setScanning(null);
+            addPhoto(file);
+          }}
+        />
+      )}
 
       {/* Bill form */}
       {billEditing && (
