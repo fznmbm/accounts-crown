@@ -959,7 +959,7 @@ export default function Expenses() {
               ) : (
                 <div className="space-y-2">
                   <div className="flex flex-wrap gap-2">
-                    <label className="btn-secondary text-sm cursor-pointer sm:hidden">
+                    <label className="btn-secondary text-sm cursor-pointer hidden [@media(pointer:coarse)]:inline-flex">
                       📷 Scan receipt
                       <input
                         type="file"

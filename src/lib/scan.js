@@ -49,9 +49,10 @@ export async function loadPhoto(file) {
 }
 
 // ── Finding the receipt ─────────────────────────────────────────────────────
-// Paper is bright and has little colour, so the lowest of red/green/blue is
-// high on paper and low on wood, fabric or a dark table. The biggest bright
-// patch is taken as the receipt and boiled down to four corners.
+// Several ways of telling paper from table each suggest a few outlines. Every
+// outline is then judged the same way: is there really an edge all along its
+// four sides? The best one is snapped to those edges. So a light table, a
+// shadow or something else in the picture doesn't win just by being bright.
 
 const area = (pts) =>
   Math.abs(
@@ -122,7 +123,7 @@ function toFour(points) {
     pts[best.i] = best.meet;
     pts.splice(after, 1);
   }
-  return pts;
+  return pts.length === 4 ? pts : null;
 }
 
 /** Clockwise from the top left */
@@ -139,10 +140,16 @@ function inOrder(pts) {
   return [...round.slice(start), ...round.slice(0, start)];
 }
 
-/** Brightness that best splits the picture into paper and not-paper (Otsu) */
-function splitLevel(values) {
+/** Brightness that best splits the values above `from` into two (Otsu) */
+function splitLevel(values, from = -1) {
   const hist = new Array(256).fill(0);
-  values.forEach((v) => (hist[v] += 1));
+  let count = 0;
+  values.forEach((v) => {
+    if (v > from) {
+      hist[v] += 1;
+      count += 1;
+    }
+  });
   const sum = hist.reduce((t, n, v) => t + n * v, 0);
   let below = 0;
   let sumBelow = 0;
@@ -150,7 +157,7 @@ function splitLevel(values) {
   let level = 128;
   for (let v = 0; v < 256; v++) {
     below += hist[v];
-    const above = values.length - below;
+    const above = count - below;
     if (!below || !above) continue;
     sumBelow += hist[v] * v;
     const gap = sumBelow / below - (sum - sumBelow) / above;
@@ -163,83 +170,373 @@ function splitLevel(values) {
   return level;
 }
 
-export function findCorners(photo) {
-  const scale = Math.min(1, 360 / Math.max(photo.width, photo.height));
-  const small = resize(photo, scale);
-  const { width: w, height: h } = small;
-  const px = context(small).getImageData(0, 0, w, h).data;
-  const low = new Uint8Array(w * h);
-  for (let i = 0; i < low.length; i++)
-    low[i] = Math.min(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]);
-
-  // Smooth, so small print doesn't break the paper up
-  const soft = new Uint8Array(w * h);
-  const R = 2;
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
+/** Average over a (2r+1)-pixel square */
+function blur(src, w, h, r) {
+  const pass = (from, across, along, stepA, stepB) => {
+    const to = new Float32Array(from.length);
+    for (let b = 0; b < along; b++) {
       let t = 0;
       let n = 0;
-      for (let dy = -R; dy <= R; dy++)
-        for (let dx = -R; dx <= R; dx++) {
-          const xx = x + dx;
-          const yy = y + dy;
-          if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
-          t += low[yy * w + xx];
+      for (let a = 0; a < Math.min(r, across); a++) {
+        t += from[b * stepB + a * stepA];
+        n += 1;
+      }
+      for (let a = 0; a < across; a++) {
+        if (a + r < across) {
+          t += from[b * stepB + (a + r) * stepA];
           n += 1;
         }
-      soft[y * w + x] = t / n;
+        if (a - r - 1 >= 0) {
+          t -= from[b * stepB + (a - r - 1) * stepA];
+          n -= 1;
+        }
+        to[b * stepB + a * stepA] = t / n;
+      }
     }
-  const level = splitLevel(soft);
-  let inSum = 0;
-  let inN = 0;
-  let outSum = 0;
-  soft.forEach((v) => {
-    if (v > level) {
-      inSum += v;
-      inN += 1;
-    } else outSum += v;
-  });
-  // Paper and table too alike to tell apart
-  if (!inN || inSum / inN - outSum / (soft.length - inN || 1) < 35) return null;
+    return to;
+  };
+  return pass(pass(src, w, h, 1, w), h, w, w, 1);
+}
 
-  // The biggest bright patch
-  const seen = new Uint8Array(w * h);
-  let patch = [];
-  for (let i = 0; i < soft.length; i++) {
-    if (seen[i] || soft[i] <= level) continue;
+/** Connected patches of a mask, biggest first */
+function patches(mask, w, h, least) {
+  const seen = new Uint8Array(mask.length);
+  const all = [];
+  for (let i = 0; i < mask.length; i++) {
+    if (seen[i] || !mask[i]) continue;
     const found = [i];
     seen[i] = 1;
+    const add = (n) => {
+      if (mask[n] && !seen[n]) {
+        seen[n] = 1;
+        found.push(n);
+      }
+    };
     for (let k = 0; k < found.length; k++) {
       const c = found[k];
       const x = c % w;
-      [x > 0 && c - 1, x < w - 1 && c + 1, c - w, c + w].forEach((n) => {
-        if (n === false || n < 0 || n >= soft.length) return;
-        if (seen[n] || soft[n] <= level) return;
-        seen[n] = 1;
-        found.push(n);
-      });
+      if (x > 0) add(c - 1);
+      if (x < w - 1) add(c + 1);
+      if (c >= w) add(c - w);
+      if (c + w < mask.length) add(c + w);
     }
-    if (found.length > patch.length) patch = found;
+    if (found.length >= least) all.push(found);
   }
-  if (patch.length < w * h * 0.06) return null;
+  return all.sort((a, b) => b.length - a.length);
+}
 
-  const outline = hull(patch.map((i) => ({ x: i % w, y: Math.floor(i / w) })));
-  if (outline.length < 4) return null;
-  const sides = toFour(outline);
-  if (!sides) return null;
-  const four = inOrder(sides);
-  const size = area(outline);
-  // A receipt fills its own outline and has four straight-ish sides
-  if (area(four) > size * 1.15 || patch.length < size * 0.6) return null;
-  // Nearly the whole picture: either a close-up, or a white table hiding the
-  // edges. Can't tell which, so ask
-  if (size > w * h * 0.93) return null;
-  if (four.some((p, i) => dist(p, four[(i + 1) % 4]) < 20)) return null;
-  // +0.5: the middle of the small picture's pixel
-  return four.map((p) => ({
-    x: Math.min(photo.width, Math.max(0, (p.x + 0.5) / scale)),
-    y: Math.min(photo.height, Math.max(0, (p.y + 0.5) / scale)),
-  }));
+/**
+ * { corners: [tl, tr, br, bl], sure } — sure = every side has a clear edge,
+ * so it can be used without asking — or null when nothing looks like paper
+ */
+export function findCorners(photo) {
+  const scale = Math.min(1, 420 / Math.max(photo.width, photo.height));
+  const small = resize(photo, scale);
+  const { width: w, height: h } = small;
+  const px = context(small).getImageData(0, 0, w, h).data;
+  const size = w * h;
+  const rgb = [0, 1, 2].map((c) => {
+    const one = new Float32Array(size);
+    for (let i = 0; i < size; i++) one[i] = px[i * 4 + c];
+    return blur(one, w, h, 1);
+  });
+
+  // How strongly the picture changes across (gx) and down (gy) each pixel, in
+  // whichever colour changes most. Positive = brighter to the right / below
+  const gx = new Float32Array(size);
+  const gy = new Float32Array(size);
+  const edge = new Uint8Array(size);
+  for (let y = 1; y < h - 1; y++)
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      let top = 0;
+      rgb.forEach((c) => {
+        const dx =
+          (c[i + 1] - c[i - 1]) * 2 +
+          c[i + 1 - w] -
+          c[i - 1 - w] +
+          c[i + 1 + w] -
+          c[i - 1 + w];
+        const dy =
+          (c[i + w] - c[i - w]) * 2 +
+          c[i + w - 1] -
+          c[i - w - 1] +
+          c[i + w + 1] -
+          c[i - w + 1];
+        const m = dx * dx + dy * dy;
+        if (m > top) {
+          top = m;
+          gx[i] = dx / 4;
+          gy[i] = dy / 4;
+        }
+      });
+      edge[i] = Math.min(255, Math.sqrt(top) / 4);
+    }
+
+  // Ways of telling paper from table
+  const bytes = (fn) => {
+    const one = new Float32Array(size);
+    for (let i = 0; i < size; i++)
+      one[i] = fn(rgb[0][i], rgb[1][i], rgb[2][i], i);
+    return Uint8Array.from(blur(one, w, h, 2), (v) =>
+      Math.min(255, Math.max(0, v)),
+    );
+  };
+  // The table's colour: the middle value round the rim of the picture
+  const rim = rgb.map((c) => {
+    const v = [];
+    const m = Math.max(2, Math.round(Math.min(w, h) * 0.03));
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++)
+        if (x < m || y < m || x >= w - m || y >= h - m) v.push(c[y * w + x]);
+    return v.sort((a, b) => a - b)[v.length >> 1];
+  });
+  const light = bytes((r, g, b) => Math.min(r, g, b));
+  const plain = bytes(
+    (r, g, b) => 255 - 2.5 * (Math.max(r, g, b) - Math.min(r, g, b)),
+  );
+  const apart = bytes(
+    (r, g, b) => 2 * Math.hypot(r - rim[0], g - rim[1], b - rim[2]),
+  );
+  const masks = [];
+  [light, plain, apart].forEach((map) => {
+    const one = splitLevel(map);
+    const two = splitLevel(map, one);
+    [one, two, Math.round((one + two) / 2)].forEach((level) =>
+      masks.push(map.map((v) => (v > level ? 1 : 0))),
+    );
+  });
+  // …and the outlines of things, from the edges alone
+  const strong = splitLevel(edge);
+  [strong, strong * 0.6, strong * 0.35].forEach((level) => {
+    const thick = blur(
+      edge.map((v) => (v > level ? 255 : 0)),
+      w,
+      h,
+      2,
+    );
+    masks.push(Uint8Array.from(thick, (v) => (v > 40 ? 1 : 0)));
+  });
+
+  const RIM = 3;
+  const onRim = (a, b) =>
+    (a.x < RIM && b.x < RIM) ||
+    (a.y < RIM && b.y < RIM) ||
+    (a.x > w - 1 - RIM && b.x > w - 1 - RIM) ||
+    (a.y > h - 1 - RIM && b.y > h - 1 - RIM);
+  /** Strongest edge near each point along a side, looking `reach` either way */
+  const along = (a, b, reach) => {
+    const len = dist(a, b) || 1;
+    // Points into the page, as corners go clockwise
+    const nx = -(b.y - a.y) / len;
+    const ny = (b.x - a.x) / len;
+    const n = Math.max(16, Math.round(len / 5));
+    const out = [];
+    for (let k = 0; k < n; k++) {
+      const t = 0.05 + (0.9 * k) / (n - 1);
+      const x = a.x + (b.x - a.x) * t;
+      const y = a.y + (b.y - a.y) * t;
+      let top = { g: 0, off: 0 };
+      for (let off = -reach; off <= reach; off++) {
+        const xx = Math.round(x + nx * off);
+        const yy = Math.round(y + ny * off);
+        if (xx < 1 || yy < 1 || xx >= w - 1 || yy >= h - 1) continue;
+        const i = yy * w + xx;
+        const g = gx[i] * nx + gy[i] * ny; // positive = brighter inside
+        // Nearer wins when much the same, so print inside doesn't pull it in
+        const worth = Math.abs(g) * (1 - (0.35 * Math.abs(off)) / (reach + 1));
+        if (worth > top.worth || top.worth == null)
+          top = { g, off, worth, x: x + nx * off, y: y + ny * off };
+      }
+      out.push(top);
+    }
+    return out;
+  };
+  const EDGE = 7; // the least change that counts as an edge
+  const judge = (q) => {
+    if (area(q) < size * 0.05) return null;
+    const angles = q.map((p, i) => {
+      const a = q[(i + 3) % 4];
+      const b = q[(i + 1) % 4];
+      return (
+        (Math.acos(
+          ((a.x - p.x) * (b.x - p.x) + (a.y - p.y) * (b.y - p.y)) /
+            (dist(a, p) * dist(b, p) || 1),
+        ) *
+          180) /
+        Math.PI
+      );
+    });
+    if (angles.some((a) => !(a > 50 && a < 130))) return null;
+    let rims = 0;
+    const sides = q.map((a, i) => {
+      const b = q[(i + 1) % 4];
+      if (dist(a, b) < 18) return 0;
+      if (onRim(a, b)) {
+        rims += 1;
+        return 0.45; // runs off the picture: neither for nor against
+      }
+      const found = along(a, b, 3);
+      const brighter = found.filter((f) => f.g > EDGE).length;
+      const darker = found.filter((f) => f.g < -EDGE).length;
+      // Paper is nearly always the brighter side of its own edge
+      return Math.max(brighter, darker * 0.7) / found.length;
+    });
+    if (rims > 2) return null;
+    // If the sides either side of this one carry straight on past it, the
+    // paper does too: this is a shadow or a line of print, not the end of it
+    const cutShort = q.some((a, i) => {
+      const b = q[(i + 1) % 4];
+      if (onRim(a, b)) return false;
+      const goesOn = (from, to) => {
+        const more = Math.max(14, dist(from, to) * 0.2);
+        const by = more / (dist(from, to) || 1);
+        const end = {
+          x: to.x + (to.x - from.x) * by,
+          y: to.y + (to.y - from.y) * by,
+        };
+        if (end.x < 1 || end.y < 1 || end.x > w - 2 || end.y > h - 2)
+          return false;
+        return [from, to, end];
+      };
+      const one = goesOn(q[(i + 3) % 4], a);
+      const two = goesOn(q[(i + 2) % 4], b);
+      if (!one || !two) return false;
+      const share = (f) => f.filter((p) => p.g > EDGE).length / f.length;
+      return (
+        share(along(one[1], one[2], 2)) > 0.7 &&
+        share(along(two[2], two[1], 2)) > 0.7
+      );
+    });
+    const least = Math.min(...sides);
+    const mean = sides.reduce((t, s) => t + s, 0) / 4;
+    const big = Math.min(1, area(q) / (size * 0.35));
+    return {
+      q,
+      least,
+      mean,
+      rims,
+      cutShort,
+      // Bigger is better between equals: the page, not a box printed on it
+      score:
+        (0.55 * mean + 0.45 * least) * (0.7 + 0.3 * big) * (cutShort ? 0.7 : 1),
+    };
+  };
+  const inside = (p) => ({
+    x: Math.min(w - 1, Math.max(0, p.x)),
+    y: Math.min(h - 1, Math.max(0, p.y)),
+  });
+  /** Moves each side onto the edge it runs along */
+  const snap = (q, reach) => {
+    const lines = q.map((a, i) => {
+      const b = q[(i + 1) % 4];
+      if (onRim(a, b) || dist(a, b) < 18) return [a, b];
+      const pts = along(a, b, reach).filter((f) => f.g > EDGE);
+      if (pts.length < 6) return [a, b];
+      // The line most of the points agree on
+      let best = { n: 0 };
+      const near = 1.6;
+      for (let i1 = 0; i1 < pts.length; i1++)
+        for (
+          let i2 = i1 + Math.ceil(pts.length / 3);
+          i2 < pts.length;
+          i2 += 2
+        ) {
+          const p1 = pts[i1];
+          const p2 = pts[i2];
+          const len = dist(p1, p2) || 1;
+          const nx = (p2.y - p1.y) / len;
+          const ny = -(p2.x - p1.x) / len;
+          const agree = pts.filter(
+            (p) => Math.abs((p.x - p1.x) * nx + (p.y - p1.y) * ny) < near,
+          );
+          if (agree.length > best.n) best = { n: agree.length, agree };
+        }
+      if (best.n < pts.length * 0.4) return [a, b];
+      // Best straight line through those points
+      const m = best.agree;
+      const cx = m.reduce((t, p) => t + p.x, 0) / m.length;
+      const cy = m.reduce((t, p) => t + p.y, 0) / m.length;
+      let sxx = 0;
+      let syy = 0;
+      let sxy = 0;
+      m.forEach((p) => {
+        sxx += (p.x - cx) ** 2;
+        syy += (p.y - cy) ** 2;
+        sxy += (p.x - cx) * (p.y - cy);
+      });
+      const turn = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+      return [
+        { x: cx, y: cy },
+        { x: cx + Math.cos(turn) * 100, y: cy + Math.sin(turn) * 100 },
+      ];
+    });
+    const out = lines.map((l, i) => {
+      const before = lines[(i + 3) % 4];
+      return crossing(before[0], before[1], l[0], l[1]);
+    });
+    return out.some((p) => !p) ? null : out.map(inside);
+  };
+
+  const options = [];
+  masks.forEach((mask) =>
+    patches(mask, w, h, size * 0.02)
+      .slice(0, 3)
+      .forEach((patch) => {
+        const outline = hull(
+          patch.map((i) => ({ x: i % w, y: Math.floor(i / w) })),
+        );
+        const four = outline.length > 3 && toFour(outline);
+        if (!four) return;
+        const q = inOrder(four.map(inside));
+        [q, snap(q, 5), snap(q, 10)].forEach((one) => {
+          const j = one && judge(one);
+          if (j) options.push(j);
+        });
+      }),
+  );
+  if (!options.length) return null;
+  options.sort((a, b) => b.score - a.score);
+  // Stopped short? Slide that side outwards until it reaches a real edge
+  options
+    .filter((o) => o.cutShort)
+    .slice(0, 4)
+    .forEach(({ q }) =>
+      q.forEach((a, i) => {
+        const b = q[(i + 1) % 4];
+        const d = q[(i + 3) % 4];
+        const c = q[(i + 2) % 4];
+        for (let by = 0.04; by <= 1; by += 0.04) {
+          const next = [...q];
+          next[i] = { x: a.x + (a.x - d.x) * by, y: a.y + (a.y - d.y) * by };
+          next[(i + 1) % 4] = {
+            x: b.x + (b.x - c.x) * by,
+            y: b.y + (b.y - c.y) * by,
+          };
+          const one = snap(next.map(inside), 5);
+          const j = one && judge(one);
+          if (j) options.push(j);
+        }
+      }),
+    );
+  options.sort((a, b) => b.score - a.score);
+  let best = options[0];
+  // Once more, close in
+  const fine = snap(best.q, 3);
+  const again = fine && judge(fine);
+  if (again && again.score >= best.score - 0.02) best = again;
+  if (best.score < 0.5) return null; // too vague to be worth suggesting
+  return {
+    corners: inOrder(best.q).map((p) => ({
+      // +0.5: the middle of the small picture's pixel
+      x: Math.min(photo.width, Math.max(0, (p.x + 0.5) / scale)),
+      y: Math.min(photo.height, Math.max(0, (p.y + 0.5) / scale)),
+    })),
+    sure:
+      0.55 * best.mean + 0.45 * best.least >= 0.8 &&
+      best.rims === 0 &&
+      !best.cutShort,
+  };
 }
 
 // ── Straightening ───────────────────────────────────────────────────────────
@@ -294,6 +591,93 @@ export function straighten(photo, [tl, tr, br, bl]) {
   }
   ctx.putImageData(image, 0, 0);
   return page;
+}
+
+/**
+ * Does the print run up and down the page? Smudged a little, letters join
+ * into lines, and a line changes far more across it than along it.
+ */
+function isSideways(page) {
+  const small = cleanUp(
+    resize(page, Math.min(1, 700 / Math.max(page.width, page.height))),
+  );
+  const { width: w, height: h } = small;
+  const px = context(small).getImageData(0, 0, w, h).data;
+  const ink = new Float32Array(w * h);
+  for (let i = 0; i < ink.length; i++) ink[i] = 255 - px[i * 4];
+  // Away from the rim, where bits of table can show
+  const mx = Math.round(w * 0.08);
+  const my = Math.round(h * 0.08);
+  let votes = 0;
+  // Print can be small or large, so try a few amounts of smudge
+  [2, 4, 6].forEach((r) => {
+    const soft = blur(blur(ink, w, h, r), w, h, r);
+    let across = 0;
+    let down = 0;
+    for (let y = my; y < h - my; y++)
+      for (let x = mx; x < w - mx; x++) {
+        const i = y * w + x;
+        across += (soft[i + 1] - soft[i - 1]) ** 2;
+        down += (soft[i + w] - soft[i - w]) ** 2;
+      }
+    if (across > down * 1.3) votes += 1;
+  });
+  return votes >= 2;
+}
+
+/**
+ * Is the page upside down? Lines of print start level with each other and
+ * end anywhere, so the more even margin should be the left one.
+ */
+function isUpsideDown(page) {
+  const small = cleanUp(
+    resize(page, Math.min(1, 700 / Math.max(page.width, page.height))),
+  );
+  const { width: w, height: h } = small;
+  const px = context(small).getImageData(0, 0, w, h).data;
+  const mx = Math.round(w * 0.04);
+  const starts = [];
+  const ends = [];
+  for (let y = Math.round(h * 0.04); y < h * 0.96; y++) {
+    const inked = [];
+    for (let x = mx; x < w - mx; x++)
+      if (px[(y * w + x) * 4] < 130) inked.push(x);
+    if (inked.length < 4) continue;
+    starts.push(inked[0]);
+    ends.push(w - 1 - inked[inked.length - 1]);
+  }
+  if (starts.length < 30) return false;
+  // How many lines begin at (nearly) the same place
+  const level = (list) => {
+    const edge = [...list].sort((a, b) => a - b)[Math.floor(list.length / 10)];
+    return list.filter((v) => Math.abs(v - edge) < w * 0.03).length;
+  };
+  return level(ends) > level(starts) * 1.15;
+}
+
+/**
+ * The same corners, starting from the one that puts the print the right way
+ * round. A page lying sideways can be turned two ways: the one nearer to how
+ * it lies in the photo, unless it's square on and the print says otherwise.
+ */
+export function upright(photo, corners) {
+  const scale = Math.min(1, 900 / Math.max(photo.width, photo.height));
+  const small = resize(photo, scale);
+  const flat = (pts) =>
+    straighten(
+      small,
+      pts.map((p) => ({ x: p.x * scale, y: p.y * scale })),
+    );
+  if (!isSideways(flat(corners))) return corners;
+  const from = (k) => [...corners.slice(k), ...corners.slice(0, k)];
+  const [one, two] = [from(1), from(3)];
+  // How far up the photo the page points, 1 = straight up
+  const rise = ([tl, tr, br, bl]) =>
+    (bl.y + br.y - tl.y - tr.y) /
+    (Math.hypot(tl.x + tr.x - bl.x - br.x, tl.y + tr.y - bl.y - br.y) || 1);
+  if (rise(one) > 0.35) return one;
+  if (rise(two) > 0.35) return two;
+  return isUpsideDown(flat(one)) ? two : one;
 }
 
 // ── Cleaning up ─────────────────────────────────────────────────────────────

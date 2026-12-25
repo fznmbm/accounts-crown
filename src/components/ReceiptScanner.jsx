@@ -5,13 +5,14 @@ import {
   findCorners,
   wholePhoto,
   straighten,
+  upright,
   cleanUp,
   toScanFile,
 } from "../lib/scan";
 
 // Scan a receipt from a photo: finds its edges, straightens it and makes the
 // paper white. When the edges are clear it goes straight to the result;
-// otherwise the four corners can be dragged into place.
+// otherwise the best guess is shown first, with corners to drag into place.
 //
 //   <ReceiptScanner file={photo} onDone={(file) => …} onCancel={() => …} />
 
@@ -41,7 +42,7 @@ export default function ReceiptScanner({ file, onDone, onCancel }) {
   const [source, setSource] = useState(file);
   const [photo, setPhoto] = useState(null);
   const [corners, setCorners] = useState(null);
-  const [found, setFound] = useState(true);
+  const [sure, setSure] = useState(true); // edges clear, or set by hand
   const [step, setStep] = useState("working"); // working | corners | result
   const [look, setLook] = useState("clear");
   const [page, setPage] = useState(null); // straightened
@@ -86,12 +87,18 @@ export default function ReceiptScanner({ file, onDone, onCancel }) {
         return;
       }
       if (!live) return;
-      const pts = findCorners(canvas);
+      const guess = findCorners(canvas);
+      const pts = guess?.corners || wholePhoto(canvas);
       setPhoto(canvas);
-      setFound(!!pts);
-      setCorners(pts || wholePhoto(canvas));
-      if (pts) makeResult(canvas, pts, "clear");
-      else setStep("corners");
+      setSure(!!guess?.sure);
+      if (guess?.sure) {
+        const right = upright(canvas, pts);
+        setCorners(right);
+        makeResult(canvas, right, "clear");
+      } else {
+        setCorners(pts);
+        setStep("corners");
+      }
       setLook("clear");
     })();
     return () => {
@@ -110,6 +117,15 @@ export default function ReceiptScanner({ file, onDone, onCancel }) {
     const next = [corners[3], corners[0], corners[1], corners[2]];
     setCorners(next);
     makeResult(photo, next, look);
+  };
+  const cornersDone = async () => {
+    setStep("working");
+    await breathe();
+    // First time only, so a page already turned by hand stays that way
+    const pts = sure ? corners : upright(photo, corners);
+    setSure(true);
+    setCorners(pts);
+    makeResult(photo, pts, look);
   };
   const use = async () => {
     setStep("working");
@@ -305,9 +321,9 @@ export default function ReceiptScanner({ file, onDone, onCancel }) {
         {step === "corners" && (
           <>
             <p className="text-sm text-gray-300 text-center">
-              {found
+              {sure
                 ? "Drag the dots to the corners of the receipt."
-                : "Couldn't see the edges clearly. Drag the dots to the corners of the receipt."}
+                : "Check each dot is on a corner of the receipt. Drag any that aren't."}
             </p>
             <div className="flex items-center justify-between gap-2">
               <button
@@ -317,11 +333,7 @@ export default function ReceiptScanner({ file, onDone, onCancel }) {
               >
                 Skip, use the photo
               </button>
-              <button
-                type="button"
-                className={main}
-                onClick={() => makeResult(photo, corners, look)}
-              >
+              <button type="button" className={main} onClick={cornersDone}>
                 Done
               </button>
             </div>
