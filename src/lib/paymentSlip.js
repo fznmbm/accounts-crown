@@ -154,20 +154,9 @@ export function paymentSlipFile(slip, settings = {}) {
   // Company
   font(16, true);
   doc.text(settings.companyName || "", M, y);
-  y += 6;
-  font(9, false, 100);
-  [
-    ...(settings.address || "").split(/\n|,\s*/),
-    [settings.phone, settings.email].filter(Boolean).join(" · "),
-  ]
-    .filter(Boolean)
-    .forEach((l) => {
-      doc.text(l, M, y);
-      y += 4.5;
-    });
 
   // Who and when
-  y += 6;
+  y += 11;
   font(14, true);
   doc.text("Payment slip", M, y);
   y += 7;

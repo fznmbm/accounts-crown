@@ -31,19 +31,17 @@ export default function SendSlips({ list, onClose }) {
   const many = slips.length > 1;
 
   const send = async ({ id, slip }) => {
-    const company = settings?.companyName;
     const how = await sendFile({
       file: paymentSlipFile(slip, settings),
       phone: slip.phone,
-      text: `Hi ${slip.name.split(" ")[0]}, we've paid you ${fmt(slip.amount)} for ${slip.period}. Here is your payment slip.${company ? ` Thanks, ${company}` : ""}`,
     });
     if (how === "cancelled") return;
     setSent((all) => [...all, id]);
     if (how === "downloaded")
       toast.info(
         waNumber(slip.phone)
-          ? "Slip downloaded. Attach it in the WhatsApp chat."
-          : `Slip downloaded. No mobile number is saved for ${slip.name}, so pick them in WhatsApp and attach it.`,
+          ? "Slip downloaded. Drag it from your downloads into the WhatsApp chat."
+          : `Slip downloaded. No mobile number is saved for ${slip.name}, so pick them in WhatsApp and drag it into the chat.`,
         { duration: 8000 },
       );
   };

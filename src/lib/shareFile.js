@@ -25,19 +25,28 @@ export const downloadFile = (file) => {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 };
 
-/** Returns "shared", "cancelled" or "downloaded" (attach it in the chat) */
+/**
+ * `text` is optional: leave it out to send the file alone.
+ * Returns "shared", "cancelled" or "downloaded" (attach it in the chat)
+ */
 export async function sendFile({ file, text, phone }) {
   if (canShare(file)) {
     try {
-      await navigator.share({ files: [file], text });
+      await navigator.share(text ? { files: [file], text } : { files: [file] });
       return "shared";
     } catch (e) {
       if (e.name === "AbortError") return "cancelled";
     }
   }
   downloadFile(file);
+  const number = waNumber(phone);
+  const message = text
+    ? `?text=${encodeURIComponent(`${text} (PDF attached)`)}`
+    : "";
   window.open(
-    `https://wa.me/${waNumber(phone)}?text=${encodeURIComponent(`${text} (PDF attached)`)}`,
+    number || message
+      ? `https://wa.me/${number}${message}`
+      : "https://web.whatsapp.com/",
     "_blank",
   );
   return "downloaded";
