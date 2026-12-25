@@ -1,29 +1,27 @@
 import { useState } from "react";
 import DayCell from "./DayCell";
 
-// Attendance, one day at a time: routes run down the screen, with the ones
-// that need something first and the usual ones folded away. Made for phones,
-// and handy anywhere with a lot of routes.
+// Attendance, one day at a time: every route down the screen, in the same
+// order as the month grid, so a route is always in the same place. Filters
+// on top narrow the list. Made for phones, handy with a lot of routes.
 //
 // items: [{ route, group, label, lines, hasNote, style, onOpen, noDriver }]
 // group: fix | mark | different | closed | usual | off
-const SECTIONS = [
-  ["fix", "To fix"],
+const FILTERS = [
   ["mark", "To mark"],
-  ["different", "Different today"],
-  ["closed", "Closed or didn't run"],
-  ["usual", "Ran as usual", true],
-  ["off", "Not a running day", true],
+  ["fix", "To fix"],
+  ["different", "Different"],
+  ["closed", "Closed"],
 ];
 
 const Row = ({ item }) => {
-  const { route, label, lines, hasNote, style, onOpen } = item;
+  const { route, group, label, lines, hasNote, style, onOpen } = item;
   return (
     <button
       type="button"
       disabled={!onOpen}
       onClick={onOpen}
-      className="w-full flex items-center gap-3 px-3 py-1.5 text-left border-t border-gray-100 dark:border-gray-800 enabled:hover:bg-gray-50 dark:enabled:hover:bg-gray-800/60 disabled:cursor-default"
+      className={`w-full flex items-center gap-3 px-3 py-1.5 text-left border-b border-gray-100 dark:border-gray-800 enabled:hover:bg-gray-50 dark:enabled:hover:bg-gray-800/60 disabled:cursor-default ${group === "off" ? "opacity-50" : ""}`}
     >
       <span className="flex-1 min-w-0">
         <span className="block text-sm font-semibold text-gray-900 dark:text-gray-100 truncate">
@@ -52,17 +50,24 @@ export default function AttendanceDay({
   searching = false,
   onMarkUsual,
 }) {
-  const [open, setOpen] = useState({});
+  // { key, day, ids } — keeps the routes it found when it was picked, so a
+  // route doesn't vanish while you're marking it. A new day starts on All
+  const [picked, setPicked] = useState(null);
+  const filter = picked?.day === dayKey ? picked : null;
   const by = (g) => items.filter((i) => i.group === g);
+  const list = filter
+    ? items.filter((i) => filter.ids.includes(i.route.id))
+    : items;
   const due = items.filter((i) => i.group !== "off").length;
   const left = by("mark").length;
-  const usualReady = by("mark").filter((i) => !i.noDriver);
+  // Only what's on screen gets marked
+  const usualReady = list.filter((i) => i.group === "mark" && !i.noDriver);
   const arrow =
     "w-11 h-11 flex-shrink-0 rounded-lg border border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 text-lg hover:bg-gray-50 dark:hover:bg-gray-800";
 
   return (
     <div className="pb-6">
-      <div className="sticky top-0 z-10 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 px-3 py-2">
+      <div className="sticky top-0 z-10 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700 px-3 py-2 space-y-2">
         <div className="flex items-center gap-2 sm:max-w-md">
           <button
             type="button"
@@ -82,7 +87,7 @@ export default function AttendanceDay({
               <option key={d.key} value={d.key}>
                 {d.label}
                 {d.key === todayKey ? " (today)" : ""}
-                {d.toMark > 0 ? ` · ${d.toMark} to mark` : ""}
+                {d.toMark > 0 ? ` · ${d.toMark} left` : ""}
               </option>
             ))}
           </select>
@@ -95,67 +100,70 @@ export default function AttendanceDay({
             ›
           </button>
         </div>
-        {!searching && due > 0 && (
-          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1.5">
-            {left === 0
-              ? `All ${due} routes marked.`
-              : `${due - left} of ${due} routes marked.`}
-          </p>
+
+        <div className="flex gap-1.5 overflow-x-auto">
+          {[["", "All"], ...FILTERS].map(([key, label]) => {
+            const on = (filter?.key || "") === key;
+            const found = key ? by(key) : items;
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={on}
+                onClick={() =>
+                  setPicked(
+                    key && !on
+                      ? { key, day: dayKey, ids: found.map((i) => i.route.id) }
+                      : null,
+                  )
+                }
+                className={`flex-shrink-0 px-2.5 py-2 sm:py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                  on
+                    ? "bg-blue-600 border-blue-600 text-white"
+                    : "bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
+                }`}
+              >
+                {label} {found.length}
+              </button>
+            );
+          })}
+        </div>
+
+        {(usualReady.length > 0 || (!searching && due > 0)) && (
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              {searching
+                ? ""
+                : left === 0
+                  ? `All ${due} routes marked.`
+                  : `${due - left} of ${due} routes marked.`}
+            </p>
+            {usualReady.length > 0 && (
+              <button
+                type="button"
+                className="btn-primary text-sm flex-shrink-0"
+                onClick={() => onMarkUsual(usualReady.map((i) => i.route))}
+              >
+                Mark {usualReady.length} as usual
+              </button>
+            )}
+          </div>
         )}
       </div>
 
-      {items.length === 0 && (
+      {list.length === 0 ? (
         <p className="p-6 text-center text-sm text-gray-500 dark:text-gray-400">
-          No route matches your search.
+          {searching
+            ? "No route matches your search."
+            : "No routes here on this day."}
         </p>
+      ) : (
+        <div className="grid grid-cols-1 xl:grid-cols-2 xl:gap-x-4">
+          {list.map((i) => (
+            <Row key={i.route.id} item={i} />
+          ))}
+        </div>
       )}
-
-      {SECTIONS.map(([key, title, folds]) => {
-        const list = by(key);
-        if (!list.length) return null;
-        const shown = !folds || searching || open[key];
-        return (
-          <section key={key} className="mt-3">
-            <div className="flex items-center justify-between gap-2 px-3 min-h-10">
-              {folds && !searching ? (
-                <button
-                  type="button"
-                  aria-expanded={!!shown}
-                  onClick={() => setOpen((o) => ({ ...o, [key]: !o[key] }))}
-                  className="w-full flex items-center justify-between py-2 text-sm font-semibold text-gray-600 dark:text-gray-300"
-                >
-                  <span>
-                    {title} ({list.length})
-                  </span>
-                  <span className="text-xs font-medium text-blue-600 dark:text-blue-400">
-                    {shown ? "Hide" : "Show"}
-                  </span>
-                </button>
-              ) : (
-                <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                  {title} ({list.length})
-                </h2>
-              )}
-              {key === "mark" && usualReady.length > 0 && (
-                <button
-                  type="button"
-                  className="btn-primary text-sm flex-shrink-0"
-                  onClick={() => onMarkUsual(usualReady.map((i) => i.route))}
-                >
-                  Mark {usualReady.length} as usual
-                </button>
-              )}
-            </div>
-            {shown && (
-              <div className="grid grid-cols-1 xl:grid-cols-2 xl:gap-x-4">
-                {list.map((i) => (
-                  <Row key={i.route.id} item={i} />
-                ))}
-              </div>
-            )}
-          </section>
-        );
-      })}
     </div>
   );
 }

@@ -2667,25 +2667,26 @@ export default function Attendance() {
               aria-expanded={showTools}
               onClick={() => setShowTools((v) => !v)}
             >
-              {showTools ? "Hide month tools" : "Month tools"}
+              {showTools ? "Close" : "Tools"}
             </button>
             <div
-              className={`${showTools ? "flex" : "hidden"} w-full flex-wrap gap-2 sm:contents`}
+              className={`${showTools ? "grid" : "hidden"} w-full grid-cols-2 gap-2 sm:contents`}
+              onClick={() => setShowTools(false)}
             >
               <button
-                className="btn-secondary text-sm"
+                className="btn-secondary text-sm justify-center"
                 onClick={generateFromSchedule}
               >
                 📅 Generate schedule
               </button>
               <button
-                className="btn-secondary text-sm"
+                className="btn-secondary text-sm justify-center"
                 onClick={copyFromPreviousMonth}
               >
                 ⬆ Copy prev month
               </button>
               <button
-                className="btn-secondary text-sm"
+                className="btn-secondary text-sm justify-center"
                 onClick={async () => {
                   const unrecorded = workingDays.filter((d) =>
                     activeRoutes.some(
@@ -2763,7 +2764,7 @@ export default function Attendance() {
                 Fill month
               </button>
               <button
-                className="btn-ghost text-sm text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                className="btn-danger text-sm justify-center col-span-2 order-last"
                 onClick={async () => {
                   const monthRecords = attendance.filter(
                     (a) => a.month === month && a.year === year,
@@ -2793,13 +2794,13 @@ export default function Attendance() {
                 Clear month
               </button>
               <button
-                className="btn-secondary text-sm lg:hidden"
+                className="btn-secondary text-sm justify-center lg:hidden"
                 onClick={() => setShowSummary(true)}
               >
                 👥 Driver days
               </button>
               <button
-                className="btn-primary text-sm"
+                className="btn-primary text-sm justify-center col-span-2"
                 onClick={generateAllocations}
               >
                 → Generate allocations
@@ -2900,7 +2901,7 @@ export default function Attendance() {
           {view === "month" && isFiltered && shownRoutes.length > 0 && (
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-1.5">
               Showing {shownRoutes.length} of {activeRoutes.length} routes. The
-              + and ✕ next to a date change only these; the buttons at the top
+              buttons next to a date change only these; the buttons at the top
               still cover every route.
             </p>
           )}
@@ -3365,9 +3366,21 @@ export default function Attendance() {
                                     await deleteAttendanceRecords(ids);
                                   }}
                                   title={`Clear all ${recorded} records for this day`}
-                                  className="text-[10px] bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 px-1.5 py-0.5 rounded font-semibold hover:bg-red-200 dark:hover:bg-red-900/50"
+                                  aria-label={`Clear all ${recorded} records for this day`}
+                                  className="p-1.5 -my-1 rounded text-gray-400 dark:text-gray-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30"
                                 >
-                                  ✕
+                                  <svg
+                                    className="w-3.5 h-3.5"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    aria-hidden="true"
+                                  >
+                                    <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+                                  </svg>
                                 </button>
                               )}
                             </div>
