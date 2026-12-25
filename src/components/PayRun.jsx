@@ -7,6 +7,7 @@ import { useApp } from "../context/AppContext";
 import MetricCard from "./MetricCard";
 import EmptyState from "./EmptyState";
 import NotesBanner from "./NotesBanner";
+import MarkPaid from "./MarkPaid";
 import { getPayables } from "../lib/monthStatus";
 import { categoryLabel } from "./DeductionsPanel";
 import {
@@ -42,7 +43,8 @@ const store = (key, value) => {
 };
 
 // onPay(row, month, year) — opens the payment form pre-filled for this person
-export default function PayRun({ onPay }) {
+// routesFor(staffId, month, year) — the allocations a payment covers
+export default function PayRun({ onPay, routesFor }) {
   const { allocations, staff, payments, staffCharges = [] } = useApp();
   const [month, setMonth] = useState(() =>
     readStored("payrun_month", currentMonth()),
@@ -52,6 +54,8 @@ export default function PayRun({ onPay }) {
   );
   const [hideSettled, setHideSettled] = useState(true);
   const [openKey, setOpenKey] = useState(null);
+  const [ticked, setTicked] = useState([]); // keys of people to mark as paid
+  const [marking, setMarking] = useState(null); // …and the check before saving
 
   const { rows, summary } = useMemo(
     () =>
@@ -59,6 +63,16 @@ export default function PayRun({ onPay }) {
     [month, year, allocations, staff, payments, staffCharges],
   );
   const shown = hideSettled ? rows.filter((r) => !r.settled) : rows;
+
+  // Only people with something to pay can be ticked
+  const payable = shown.filter((r) => r.netToPay > 0.01);
+  const chosen = payable.filter((r) => ticked.includes(r.key));
+  const allChosen = payable.length > 0 && chosen.length === payable.length;
+  const tick = (key) =>
+    setTicked((all) =>
+      all.includes(key) ? all.filter((k) => k !== key) : [...all, key],
+    );
+  const tickAll = () => setTicked(allChosen ? [] : payable.map((r) => r.key));
 
   const totals = shown.reduce(
     (t, r) => ({
@@ -186,6 +200,7 @@ export default function PayRun({ onPay }) {
           value={month}
           onChange={(e) => {
             setMonth(Number(e.target.value));
+            setTicked([]);
             store("payrun_month", e.target.value);
           }}
         >
@@ -200,6 +215,7 @@ export default function PayRun({ onPay }) {
           value={year}
           onChange={(e) => {
             setYear(Number(e.target.value));
+            setTicked([]);
             store("payrun_year", e.target.value);
           }}
         >
@@ -278,6 +294,17 @@ export default function PayRun({ onPay }) {
         <>
           {/* Phones: one card per person */}
           <div className="md:hidden space-y-2">
+            {payable.length > 0 && (
+              <label className="flex items-center gap-3 min-h-11 px-4 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="w-5 h-5 rounded"
+                  checked={allChosen}
+                  onChange={tickAll}
+                />
+                Select everyone to pay ({payable.length})
+              </label>
+            )}
             {shown.map((r) => {
               const isOpen = openKey === r.key;
               const chip = chipFor(r);
@@ -287,7 +314,18 @@ export default function PayRun({ onPay }) {
                   className={`card p-4 ${r.hasDeductions ? "border-amber-300 dark:border-amber-700" : ""}`}
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
+                    {r.netToPay > 0.01 && (
+                      <label className="-m-3 p-3 flex-shrink-0 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          className="block w-5 h-5 rounded"
+                          aria-label={`Select ${r.name}`}
+                          checked={ticked.includes(r.key)}
+                          onChange={() => tick(r.key)}
+                        />
+                      </label>
+                    )}
+                    <div className="min-w-0 flex-1">
                       <p className="font-medium text-gray-900 dark:text-gray-100">
                         {r.name}
                       </p>
@@ -375,6 +413,17 @@ export default function PayRun({ onPay }) {
             <table className="min-w-full">
               <thead>
                 <tr className="thead-row">
+                  <th className="th w-10">
+                    {payable.length > 0 && (
+                      <input
+                        type="checkbox"
+                        className="block w-4 h-4 rounded cursor-pointer"
+                        aria-label="Select everyone to pay"
+                        checked={allChosen}
+                        onChange={tickAll}
+                      />
+                    )}
+                  </th>
                   <th className="th">Person</th>
                   <th className="th-r">Brought forward</th>
                   <th className="th-r">Earned</th>
@@ -396,6 +445,17 @@ export default function PayRun({ onPay }) {
                         className={`tr cursor-pointer ${r.hasDeductions ? "bg-amber-50/50 dark:bg-amber-900/10" : ""}`}
                         onClick={() => setOpenKey(isOpen ? null : r.key)}
                       >
+                        <td className="td" onClick={(e) => e.stopPropagation()}>
+                          {r.netToPay > 0.01 && (
+                            <input
+                              type="checkbox"
+                              className="block w-4 h-4 rounded cursor-pointer"
+                              aria-label={`Select ${r.name}`}
+                              checked={ticked.includes(r.key)}
+                              onChange={() => tick(r.key)}
+                            />
+                          )}
+                        </td>
                         <td className="td">
                           <div className="flex items-center gap-2">
                             <span className="text-gray-400 text-xs w-3">
@@ -467,7 +527,7 @@ export default function PayRun({ onPay }) {
                       {isOpen && (
                         <tr>
                           <td
-                            colSpan={7}
+                            colSpan={8}
                             className="px-6 py-4 bg-gray-50 dark:bg-gray-800/50"
                           >
                             {renderBreakdown(r)}
@@ -480,6 +540,7 @@ export default function PayRun({ onPay }) {
               </tbody>
               <tfoot>
                 <tr className="border-t-2 border-gray-200 dark:border-gray-700 font-semibold">
+                  <td className="td"></td>
                   <td className="td text-gray-900 dark:text-gray-100">
                     Total ({shown.length})
                   </td>
@@ -503,7 +564,49 @@ export default function PayRun({ onPay }) {
               </tfoot>
             </table>
           </div>
+
+          {chosen.length > 0 && (
+            <div className="sticky bottom-0 z-10 flex items-center justify-between gap-3 p-3 pl-4 rounded-xl border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950 shadow-lg">
+              <p
+                className="text-sm font-medium text-blue-900 dark:text-blue-100"
+                aria-live="polite"
+              >
+                {chosen.length} selected ·{" "}
+                {fmt(chosen.reduce((s, r) => s + r.netToPay, 0))}
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  className="btn-secondary hidden sm:inline-flex"
+                  onClick={() => setTicked([])}
+                >
+                  Clear
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  onClick={() => setMarking(chosen)}
+                >
+                  Mark as paid
+                </button>
+              </div>
+            </div>
+          )}
         </>
+      )}
+
+      {marking && (
+        <MarkPaid
+          people={marking}
+          month={month}
+          year={year}
+          routesFor={routesFor}
+          onClose={() => setMarking(null)}
+          onSaved={() => {
+            setMarking(null);
+            setTicked([]);
+          }}
+        />
       )}
     </div>
   );

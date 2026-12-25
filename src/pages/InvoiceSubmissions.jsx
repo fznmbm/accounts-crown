@@ -202,13 +202,28 @@ export default function InvoiceSubmissions() {
     [submissions, monthF, yearF],
   );
 
+  // What's already been paid to this person for the claim's month
+  const paidFor = (sub) =>
+    payments
+      .filter(
+        (p) =>
+          (p.isExternal
+            ? (p.externalName || "").trim().toLowerCase() ===
+              (sub.staffName || "").trim().toLowerCase()
+            : p.staffId === sub.staffId) &&
+          (p.periodMonth ?? p.month) === sub.month &&
+          (p.periodYear ?? p.year) === sub.year,
+      )
+      .reduce((s, p) => s + (Number(p.amount) || 0), 0);
+
   const openApprove = (sub) => {
     setApproveAmount(sub.invoiceAmount?.toString() || "");
     setApproveRef(
       `INV-${sub.staffName?.split(" ")[0].toUpperCase()}-${MONTHS_SHORT[sub.month]}-${sub.year}`,
     );
     setApproveDate(new Date().toISOString().split("T")[0]);
-    setApproveNoPay(false);
+    // Already paid (e.g. from the Pay run)? Don't record it a second time
+    setApproveNoPay(paidFor(sub) > 0);
     // When the claim and attendance differ, pay what was recorded by default
     const check = checks[sub.id];
     if (check && !check.matches) setApproveAmount(check.recorded.toFixed(2));
@@ -1817,6 +1832,14 @@ export default function InvoiceSubmissions() {
                   ))}
                 </div>
               )}
+
+            {paidFor(showApproveModal) > 0 && (
+              <div className="p-3 bg-amber-50 dark:bg-amber-900/10 border border-amber-200 dark:border-amber-800 rounded-lg text-sm text-amber-800 dark:text-amber-300">
+                {fmt(paidFor(showApproveModal))} is already recorded as paid to{" "}
+                {showApproveModal.staffName} for{" "}
+                {MONTHS[showApproveModal.month]}.
+              </div>
+            )}
 
             <label className="flex items-start gap-2 text-sm cursor-pointer">
               <input
