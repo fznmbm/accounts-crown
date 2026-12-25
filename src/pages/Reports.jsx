@@ -1285,7 +1285,7 @@ export default function Reports() {
               </label>
               {(journeyRouteId || journeyFrom || journeyTo) && (
                 <button
-                  className="btn-ghost text-xs text-gray-400"
+                  className="btn-secondary text-xs"
                   onClick={() => {
                     setJourneyRouteId("");
                     setJourneyFrom("");

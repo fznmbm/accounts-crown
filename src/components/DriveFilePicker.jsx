@@ -93,9 +93,10 @@ export default function DriveFilePicker({
               <button
                 type="button"
                 onClick={() => remove(doc.id)}
-                className="text-gray-400 hover:text-red-500 dark:hover:text-red-400 text-sm flex-shrink-0"
+                className="btn-remove"
+                aria-label="Remove"
               >
-                ×
+                ✕
               </button>
             </div>
           ))}

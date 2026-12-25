@@ -683,10 +683,10 @@ export default function Compliance() {
                             Edit
                           </button>
                           <button
-                            className="btn-ghost text-sm text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                            className="btn-delete"
                             onClick={() => delLic(l.id)}
                           >
-                            Del
+                            Delete
                           </button>
                         </div>
                       </div>
@@ -978,10 +978,10 @@ export default function Compliance() {
                                     Edit
                                   </button>
                                   <button
-                                    className="btn-ghost text-xs text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                                    className="btn-delete text-xs"
                                     onClick={() => delTrn(t.id)}
                                   >
-                                    Del
+                                    Delete
                                   </button>
                                 </div>
                               </td>

@@ -75,7 +75,7 @@
 
   /* ── Buttons ── */
   .btn-primary {
-    @apply inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 text-white text-sm
+    @apply inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-blue-600 text-white text-sm
            font-medium rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2
            focus:ring-blue-500 focus:ring-offset-1 transition
            disabled:opacity-50 disabled:cursor-not-allowed
@@ -83,14 +83,14 @@
            dark:focus:ring-offset-gray-900;
   }
   .btn-secondary {
-    @apply inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-gray-200
+    @apply inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-white border border-gray-200
            text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50
            focus:outline-none focus:ring-2 focus:ring-gray-300 focus:ring-offset-1 transition
            dark:bg-gray-800 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700
            dark:focus:ring-gray-600 dark:focus:ring-offset-gray-900;
   }
   .btn-danger {
-    @apply inline-flex items-center gap-1.5 px-3.5 py-2 bg-red-50 border border-red-200
+    @apply inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-red-50 border border-red-200
            text-red-700 text-sm font-medium rounded-lg hover:bg-red-100 transition
            dark:bg-red-900/20 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-900/40;
   }
@@ -98,6 +98,19 @@
     @apply inline-flex items-center gap-1 px-2 py-1 text-sm text-gray-500
            hover:text-gray-700 hover:bg-gray-100 rounded-md transition
            dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-gray-700;
+  }
+  /* Delete on a list row: red words, no border (btn-danger = the bordered
+     one, for the bottom of a form) */
+  .btn-delete {
+    @apply inline-flex items-center gap-1 px-2 py-1 text-sm font-medium text-red-600
+           hover:text-red-700 hover:bg-red-50 rounded-md transition
+           dark:text-red-400 dark:hover:text-red-300 dark:hover:bg-red-900/20;
+  }
+  /* The small ✕ that takes one item off a form or list */
+  .btn-remove {
+    @apply inline-flex items-center justify-center flex-shrink-0 w-7 h-7 rounded-md
+           text-sm leading-none text-gray-400 hover:text-red-600 hover:bg-red-50 transition
+           dark:text-gray-400 dark:hover:text-red-400 dark:hover:bg-red-900/20;
   }
   .btn-icon {
     @apply p-1.5 rounded-lg text-gray-500 hover:text-gray-700 hover:bg-gray-100 transition
@@ -118,6 +131,8 @@
       min-height: 44px;
     }
     .btn-ghost,
+    .btn-delete,
+    .btn-remove,
     .btn-icon {
       min-height: 40px;
       min-width: 40px;

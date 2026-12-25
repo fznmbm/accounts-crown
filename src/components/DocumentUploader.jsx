@@ -159,9 +159,10 @@ export default function DocumentUploader({
                 </a>
                 <button
                   onClick={() => handleDelete(i)}
-                  className="text-gray-400 hover:text-red-500 dark:hover:text-red-400 text-xs ml-0.5"
+                  className="btn-remove"
+                  aria-label="Remove"
                 >
-                  ×
+                  ✕
                 </button>
               </div>
             ))}
@@ -240,7 +241,7 @@ export default function DocumentUploader({
                 </a>
                 <button
                   onClick={() => handleDelete(i)}
-                  className="btn-ghost text-xs py-1 px-2 text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                  className="btn-delete text-xs"
                 >
                   Delete
                 </button>

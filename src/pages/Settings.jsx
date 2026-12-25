@@ -607,7 +607,7 @@ export default function Settings() {
                 </FormField>
                 {form.logoUrl && (
                   <button
-                    className="btn-ghost text-xs text-red-500 dark:text-red-400"
+                    className="btn-delete text-xs"
                     onClick={() => setForm((p) => ({ ...p, logoUrl: "" }))}
                   >
                     Remove logo
@@ -1192,10 +1192,10 @@ export default function Settings() {
                           Edit
                         </button>
                         <button
-                          className="btn-ghost text-xs text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                          className="btn-delete text-xs"
                           onClick={() => deleteBr(r.id)}
                         >
-                          Del
+                          Delete
                         </button>
                       </div>
                     </div>
@@ -1231,9 +1231,10 @@ export default function Settings() {
                         ),
                       }))
                     }
-                    className="text-gray-400 hover:text-red-500 dark:hover:text-red-400 ml-1 text-xs leading-none"
+                    className="btn-remove"
+                    aria-label="Remove"
                   >
-                    ×
+                    ✕
                   </button>
                 </div>
               ))}
@@ -1305,7 +1306,7 @@ export default function Settings() {
                         ),
                       }))
                     }
-                    className="text-gray-400 hover:text-red-500 dark:hover:text-red-400 text-xs"
+                    className="btn-delete text-xs"
                   >
                     Remove
                   </button>
@@ -1493,7 +1494,7 @@ export default function Settings() {
                       </div>
                       <button
                         onClick={() => removeMember(m.member_email)}
-                        className="text-xs text-red-500 dark:text-red-400 hover:underline"
+                        className="btn-delete text-xs"
                       >
                         Remove
                       </button>

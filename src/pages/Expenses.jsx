@@ -696,7 +696,7 @@ export default function Expenses() {
                             Edit
                           </button>
                           <button
-                            className="btn-ghost text-xs text-red-600 dark:text-red-400"
+                            className="btn-delete text-xs"
                             onClick={() => remove(e)}
                           >
                             Delete
@@ -935,7 +935,7 @@ export default function Expenses() {
                   >
                     {form.receiptName || "Receipt"}
                   </button>
-                  <label className="btn-ghost text-xs cursor-pointer">
+                  <label className="btn-secondary text-xs cursor-pointer">
                     Replace
                     <input
                       type="file"
@@ -946,7 +946,7 @@ export default function Expenses() {
                   </label>
                   <button
                     type="button"
-                    className="btn-ghost text-xs text-red-600 dark:text-red-400"
+                    className="btn-danger text-xs"
                     onClick={removeReceiptFromForm}
                   >
                     Remove
@@ -986,7 +986,7 @@ export default function Expenses() {
             {editing && (
               <button
                 type="button"
-                className="btn-ghost text-red-600 dark:text-red-400 sm:mr-auto"
+                className="btn-danger sm:mr-auto"
                 onClick={() => {
                   if (closeForm()) remove(editing);
                 }}

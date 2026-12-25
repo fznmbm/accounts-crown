@@ -651,7 +651,7 @@ export default function HomeMileage() {
                       {j.miles * (j.returnTrip ? 2 : 1)} mi
                     </button>
                     <button
-                      className="text-gray-400 hover:text-red-600"
+                      className="btn-remove"
                       aria-label="Remove saved journey"
                       onClick={() => removeJourney(j)}
                     >
@@ -984,10 +984,7 @@ export default function HomeMileage() {
           </div>
           <ModalFooter>
             {billEditing !== "new" && (
-              <button
-                className="btn-ghost text-red-600 dark:text-red-400 mr-auto"
-                onClick={deleteBill}
-              >
+              <button className="btn-danger mr-auto" onClick={deleteBill}>
                 Delete
               </button>
             )}
@@ -1113,10 +1110,7 @@ export default function HomeMileage() {
           </div>
           <ModalFooter>
             {tripEditing !== "new" && (
-              <button
-                className="btn-ghost text-red-600 dark:text-red-400 mr-auto"
-                onClick={deleteTrip}
-              >
+              <button className="btn-danger mr-auto" onClick={deleteTrip}>
                 Delete
               </button>
             )}

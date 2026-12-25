@@ -314,7 +314,7 @@ export default function RemittanceEditor({
                       onChange={(e) => setLine(l.key, "amount", e.target.value)}
                     />
                     <button
-                      className="btn-ghost text-red-500 dark:text-red-400 px-2 sm:ml-auto"
+                      className="btn-remove sm:ml-auto"
                       title="Remove this line"
                       onClick={() => removeLine(l.key)}
                     >

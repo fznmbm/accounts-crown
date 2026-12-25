@@ -278,7 +278,7 @@ export default function NoteModal({ note = null, initial = {}, onClose }) {
                     className="w-6 h-6 flex items-center justify-center rounded-full hover:bg-blue-100 dark:hover:bg-blue-800/50"
                     aria-label={`Remove ${l.label}`}
                   >
-                    ×
+                    ✕
                   </button>
                 </span>
               ))}
@@ -461,7 +461,7 @@ export default function NoteModal({ note = null, initial = {}, onClose }) {
         {note && (
           <button
             type="button"
-            className="btn-ghost text-red-600 dark:text-red-400 sm:mr-auto"
+            className="btn-danger sm:mr-auto"
             onClick={remove}
             disabled={saving}
           >

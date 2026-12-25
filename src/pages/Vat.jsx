@@ -322,6 +322,14 @@ export default function Vat() {
   };
 
   const undoPaid = async () => {
+    const yes = await showConfirm({
+      title: `Remove the payment for ${period.label}?`,
+      message:
+        "The return goes back to filed but not paid, and the payment date and amount are cleared.",
+      type: "warning",
+      confirmLabel: "Remove payment",
+    });
+    if (!yes) return;
     const ok = await saveRow(
       { status: "filed", paidAt: "", paidAmount: null },
       { action: "update", label: "payment removed" },
@@ -1071,7 +1079,7 @@ export default function Vat() {
                   </button>
                 )}
                 {locked && (
-                  <button className="btn-ghost text-red-600" onClick={undoFile}>
+                  <button className="btn-danger" onClick={undoFile}>
                     Undo filing
                   </button>
                 )}

@@ -900,7 +900,7 @@ export default function InvoiceSubmissions() {
                             )}
                             {sub.status === "submitted" && (
                               <button
-                                className="btn-ghost text-xs py-1.5 px-3 text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                                className="btn-delete text-xs py-1.5 px-3"
                                 onClick={() => reject(sub)}
                               >
                                 ✕ Reject
@@ -954,7 +954,7 @@ export default function InvoiceSubmissions() {
                       className="hidden lg:inline text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-lg"
                       aria-label="Close"
                     >
-                      ×
+                      ✕
                     </button>
                   </div>
                 </div>
@@ -1051,7 +1051,7 @@ export default function InvoiceSubmissions() {
                       )}
                       {viewing.status === "submitted" && (
                         <button
-                          className="btn-ghost text-xs text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                          className="btn-delete text-xs"
                           onClick={() => reject(viewing)}
                         >
                           ✕ Reject

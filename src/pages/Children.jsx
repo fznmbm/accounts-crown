@@ -338,11 +338,8 @@ export default function Children() {
                     <button className="btn-ghost" onClick={() => openEdit(p)}>
                       Edit
                     </button>
-                    <button
-                      className="btn-ghost text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
-                      onClick={() => del(p.id)}
-                    >
-                      Del
+                    <button className="btn-delete" onClick={() => del(p.id)}>
+                      Delete
                     </button>
                   </div>
                 </div>
@@ -788,10 +785,11 @@ export default function Children() {
                         {form.pickupAddresses.length > 1 && (
                           <button
                             type="button"
-                            className="text-red-400 hover:text-red-600 mb-1 text-lg leading-none flex-shrink-0"
+                            className="btn-remove"
+                            aria-label="Remove"
                             onClick={() => removeAddress(a.id)}
                           >
-                            ×
+                            ✕
                           </button>
                         )}
                       </div>
@@ -873,10 +871,11 @@ export default function Children() {
                         </div>
                         <button
                           type="button"
-                          className="text-red-400 hover:text-red-600 mb-1 text-lg leading-none flex-shrink-0"
+                          className="btn-remove"
+                          aria-label="Remove"
                           onClick={() => removeClub(c.id)}
                         >
-                          ×
+                          ✕
                         </button>
                       </div>
                     ))}
@@ -913,10 +912,11 @@ export default function Children() {
                     {form.parentContacts.length > 1 && (
                       <button
                         type="button"
-                        className="text-red-400 hover:text-red-600 text-lg leading-none"
+                        className="btn-remove"
+                        aria-label="Remove"
                         onClick={() => removeContact(c.id)}
                       >
-                        ×
+                        ✕
                       </button>
                     )}
                   </div>

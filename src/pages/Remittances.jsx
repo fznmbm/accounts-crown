@@ -328,13 +328,13 @@ export default function Remittances() {
                       {fmt(r.total)}
                     </span>
                     <button
-                      className="btn-ghost text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                      className="btn-delete"
                       onClick={(e) => {
                         e.stopPropagation();
                         del(r.id);
                       }}
                     >
-                      Del
+                      Delete
                     </button>
                   </div>
                 </div>
@@ -387,11 +387,8 @@ export default function Remittances() {
                       >
                         PDF
                       </button>
-                      <button
-                        className="btn-ghost text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
-                        onClick={() => del(r.id)}
-                      >
-                        Del
+                      <button className="btn-delete" onClick={() => del(r.id)}>
+                        Delete
                       </button>
                     </td>
                   </tr>

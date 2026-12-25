@@ -285,11 +285,8 @@ export default function DeductionsPanel() {
         </button>
       )}
       {c.status !== "deducted" && (
-        <button
-          className="btn-ghost text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
-          onClick={() => del(c)}
-        >
-          Del
+        <button className="btn-delete" onClick={() => del(c)}>
+          Delete
         </button>
       )}
     </>

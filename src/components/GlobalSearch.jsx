@@ -242,7 +242,7 @@ export default function GlobalSearch() {
                   onClick={() => setQuery("")}
                   className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-lg leading-none"
                 >
-                  ×
+                  ✕
                 </button>
               )}
             </div>

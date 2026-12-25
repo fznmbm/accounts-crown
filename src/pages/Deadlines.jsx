@@ -643,10 +643,7 @@ export default function Deadlines() {
           </div>
           <ModalFooter>
             {editing !== "new" && (
-              <button
-                className="btn-ghost text-red-600 dark:text-red-400 mr-auto"
-                onClick={deleteOwn}
-              >
+              <button className="btn-danger mr-auto" onClick={deleteOwn}>
                 Delete
               </button>
             )}

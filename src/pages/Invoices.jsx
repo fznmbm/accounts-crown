@@ -931,11 +931,8 @@ export default function Invoices() {
           ↓ PDF
         </button>
       )}
-      <button
-        className="btn-ghost text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
-        onClick={() => del(inv.id)}
-      >
-        Del
+      <button className="btn-delete" onClick={() => del(inv.id)}>
+        Delete
       </button>
     </>
   );
@@ -1469,7 +1466,8 @@ export default function Invoices() {
                           </td>
                           <td className="td">
                             <button
-                              className="text-gray-400 hover:text-red-500 text-xs"
+                              className="btn-remove"
+                              aria-label="Remove"
                               onClick={() =>
                                 setPreview((p) =>
                                   p.filter((x) => x._id !== r._id),

@@ -353,7 +353,7 @@ export default function AccountantPack() {
                 </button>
                 <span className={muted}>sent {day(h.sentAt)}</span>
                 <button
-                  className="text-gray-400 hover:text-red-600 text-xs"
+                  className="btn-remove"
                   aria-label="Remove from the sent list"
                   onClick={() => unmark(h)}
                 >

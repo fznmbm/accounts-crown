@@ -570,10 +570,10 @@ export default function HolidayCalendar() {
                             Edit
                           </button>
                           <button
-                            className="btn-ghost text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                            className="btn-delete"
                             onClick={() => del(h.id)}
                           >
-                            Del
+                            Delete
                           </button>
                         </div>
                       </td>
@@ -876,7 +876,7 @@ export default function HolidayCalendar() {
           <ModalFooter>
             {editing && (
               <button
-                className="btn-ghost text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 mr-auto"
+                className="btn-danger mr-auto"
                 onClick={() => del(editing.id)}
               >
                 Delete

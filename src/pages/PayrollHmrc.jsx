@@ -708,10 +708,7 @@ export default function PayrollHmrc() {
           </div>
           <ModalFooter>
             {runEditing !== "new" && (
-              <button
-                className="btn-ghost text-red-600 dark:text-red-400 mr-auto"
-                onClick={deleteRun}
-              >
+              <button className="btn-danger mr-auto" onClick={deleteRun}>
                 Delete
               </button>
             )}
@@ -817,10 +814,7 @@ export default function PayrollHmrc() {
           </div>
           <ModalFooter>
             {payEditing !== "new" && (
-              <button
-                className="btn-ghost text-red-600 dark:text-red-400 mr-auto"
-                onClick={deletePay}
-              >
+              <button className="btn-danger mr-auto" onClick={deletePay}>
                 Delete
               </button>
             )}

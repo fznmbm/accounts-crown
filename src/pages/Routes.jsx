@@ -754,11 +754,8 @@ export default function Routes() {
       >
         Split
       </button>
-      <button
-        className="btn-ghost text-red-500 dark:text-red-400 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-900/20"
-        onClick={() => del(r.id)}
-      >
-        Del
+      <button className="btn-delete" onClick={() => del(r.id)}>
+        Delete
       </button>
     </>
   );
@@ -1787,7 +1784,8 @@ export default function Routes() {
                   </div>
                   <button
                     type="button"
-                    className="text-gray-400 hover:text-red-500 dark:hover:text-red-400 mt-1 text-lg leading-none"
+                    className="btn-remove"
+                    aria-label="Remove"
                     onClick={() =>
                       setForm((p) => ({
                         ...p,
@@ -1795,7 +1793,7 @@ export default function Routes() {
                       }))
                     }
                   >
-                    ×
+                    ✕
                   </button>
                 </div>
               ))}
@@ -1941,7 +1939,7 @@ export default function Routes() {
                           </td>
                           <td className="td">
                             <button
-                              className="btn-ghost text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 text-xs"
+                              className="btn-delete text-xs"
                               onClick={async () => {
                                 // Removing the current PO puts the route back
                                 // on the one before it (reopened), or none
@@ -1992,7 +1990,7 @@ export default function Routes() {
                                 }
                               }}
                             >
-                              Del
+                              Delete
                             </button>
                           </td>
                         </tr>

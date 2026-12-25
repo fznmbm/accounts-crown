@@ -353,10 +353,10 @@ export default function Staff() {
                       Edit
                     </button>
                     <button
-                      className="btn-ghost text-xs text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                      className="btn-delete text-xs"
                       onClick={() => del(s.id)}
                     >
-                      Del
+                      Delete
                     </button>
                   </div>
                 </div>
@@ -436,7 +436,7 @@ export default function Staff() {
                             Copy link
                           </button>
                           <button
-                            className="btn-ghost text-xs text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                            className="btn-delete text-xs"
                             onClick={() => revokeToken(s.id)}
                           >
                             Revoke

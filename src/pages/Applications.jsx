@@ -372,7 +372,7 @@ ${section(
                           ✓ Approve & create staff
                         </button>
                         <button
-                          className="btn-ghost text-xs py-1.5 px-3 text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                          className="btn-delete text-xs py-1.5 px-3"
                           onClick={() => reject(app)}
                         >
                           ✕ Reject
@@ -382,7 +382,7 @@ ${section(
                     {(app.status === "rejected" ||
                       app.status === "approved") && (
                       <button
-                        className="btn-ghost text-xs py-1.5 px-3 text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                        className="btn-delete text-xs py-1.5 px-3"
                         onClick={() => del(app)}
                       >
                         🗑 Delete
@@ -423,7 +423,7 @@ ${section(
                   className="hidden lg:inline text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-lg"
                   aria-label="Close"
                 >
-                  ×
+                  ✕
                 </button>
               </div>
             </div>
@@ -451,7 +451,7 @@ ${section(
                       ✓ Approve & create staff
                     </button>
                     <button
-                      className="btn-ghost text-xs text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20"
+                      className="btn-delete text-xs"
                       onClick={() => reject(viewing)}
                     >
                       ✕ Reject
@@ -461,7 +461,7 @@ ${section(
                 {(viewing.status === "rejected" ||
                   viewing.status === "approved") && (
                   <button
-                    className="btn-ghost text-xs text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 w-full"
+                    className="btn-delete text-xs w-full"
                     onClick={() => del(viewing)}
                   >
                     🗑 Delete application

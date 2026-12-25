@@ -479,7 +479,7 @@ export default function AdminLicences() {
                           </button>
                           {l.status === "active" ? (
                             <button
-                              className="btn-ghost text-xs text-red-500 dark:text-red-400"
+                              className="btn-delete text-xs"
                               onClick={() => suspend(l.id)}
                             >
                               Suspend
@@ -494,10 +494,10 @@ export default function AdminLicences() {
                           )}
                           {l.plan !== "owner" && (
                             <button
-                              className="btn-ghost text-xs text-red-500 dark:text-red-400"
+                              className="btn-delete text-xs"
                               onClick={() => del(l.id)}
                             >
-                              Del
+                              Delete
                             </button>
                           )}
                         </div>
@@ -531,7 +531,7 @@ export default function AdminLicences() {
                 onClick={() => setAddonsId(null)}
                 className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-2xl leading-none px-2"
               >
-                ×
+                ✕
               </button>
             </div>
 
@@ -671,7 +671,7 @@ export default function AdminLicences() {
                 onClick={close}
                 className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-xl"
               >
-                ×
+                ✕
               </button>
             </div>
             <div className="p-6 space-y-4">
