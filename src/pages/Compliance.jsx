@@ -1,8 +1,9 @@
 import { useState, useMemo } from "react";
-import { useApp } from "../context/AppContext";
+import { DEFAULT_SETTINGS, useApp } from "../context/AppContext";
 import PageHeader from "../components/PageHeader";
 import Modal, { FormField, FormGrid, ModalFooter } from "../components/Modal";
 import EmptyState from "../components/EmptyState";
+import { Choices } from "../components/PoolFields";
 import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
 import { uid, fmtD } from "../lib/utils";
@@ -88,6 +89,7 @@ const EMPTY_LIC = {
   vehicleMake: "",
   vehicleModel: "",
   vehicleColour: "",
+  vehicleType: "",
   vehicleRegistration: "",
   vehicleLicenceNumber: "",
   vehicleLicenceExpiry: "",
@@ -126,6 +128,7 @@ export default function Compliance() {
     { name: "Disability Awareness", renewalYears: 3 },
     { name: "Challenging Behaviour", renewalYears: 3 },
   ];
+  const vehicleTypes = settings?.vehicleTypes || DEFAULT_SETTINGS.vehicleTypes;
   const mandatoryTrainingNames = trainingTypes.map((t) => t.name);
 
   const [tab, setTab] = useState("licences");
@@ -199,6 +202,7 @@ export default function Compliance() {
       vehicleMake: l.vehicleMake || "",
       vehicleModel: l.vehicleModel || "",
       vehicleColour: l.vehicleColour || "",
+      vehicleType: l.vehicleType || "",
       vehicleRegistration: l.vehicleRegistration || "",
       vehicleLicenceNumber: l.vehicleLicenceNumber || "",
       vehicleLicenceExpiry: l.vehicleLicenceExpiry || "",
@@ -716,6 +720,11 @@ export default function Compliance() {
                       <div className="p-3 bg-gray-50 dark:bg-gray-800/50 rounded-lg border border-gray-100 dark:border-gray-700 space-y-3">
                         <p className="text-xs font-semibold text-gray-600 dark:text-gray-400">
                           🚗 Vehicle
+                          {l.vehicleType && (
+                            <span className="chip-blue ml-2">
+                              {l.vehicleType}
+                            </span>
+                          )}
                         </p>
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
                           <div>
@@ -1042,8 +1051,22 @@ export default function Compliance() {
               </FormGrid>
             </div>
 
-            <div className="pt-2 border-t border-gray-100 dark:border-gray-700">
-              <p className="label mb-3">🚗 Vehicle Details</p>
+            <div className="pt-2 border-t border-gray-100 dark:border-gray-700 space-y-4">
+              <p className="label">🚗 Vehicle Details</p>
+              <Choices
+                label="Type"
+                // Keep a type that has since been taken off the list
+                options={[...new Set([...vehicleTypes, licForm.vehicleType])]
+                  .filter(Boolean)
+                  .map((t) => ({ value: t, label: t }))}
+                value={licForm.vehicleType}
+                onChange={(t) =>
+                  setLicForm((p) => ({
+                    ...p,
+                    vehicleType: p.vehicleType === t ? "" : t,
+                  }))
+                }
+              />
               <FormGrid cols={3}>
                 <FormField label="Make">
                   <input

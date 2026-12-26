@@ -19,7 +19,13 @@ export function Choices({ label, options, value, onChange, error }) {
             key={o.value}
             type="button"
             aria-pressed={value === o.value}
-            onClick={() => onChange(o.value)}
+            onClick={(e) => {
+              // Counts as typing, so closing a form asks before losing it
+              e.currentTarget.dispatchEvent(
+                new Event("input", { bubbles: true }),
+              );
+              onChange(o.value);
+            }}
             className={`px-3.5 py-2 min-h-11 sm:min-h-0 rounded-lg border text-sm font-medium transition ${
               value === o.value
                 ? "bg-blue-50 border-blue-500 text-blue-700 dark:bg-blue-900/30 dark:border-blue-500 dark:text-blue-300"

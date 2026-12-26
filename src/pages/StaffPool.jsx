@@ -7,6 +7,7 @@ import EmptyState from "../components/EmptyState";
 import Modal, { ModalFooter } from "../components/Modal";
 import PoolFields, { Choices } from "../components/PoolFields";
 import SharePoolLink from "../components/SharePoolLink";
+import OwnStaff from "../components/OwnStaff";
 import { uid } from "../lib/utils";
 import { waNumber } from "../lib/shareFile";
 import {
@@ -513,7 +514,7 @@ export default function StaffPool() {
         }
       />
 
-      {active > 0 && (
+      {(active > 0 || staff.length > 0) && (
         <div className="toolbar !gap-2">
           <input
             type="search"
@@ -624,6 +625,11 @@ export default function StaffPool() {
             </section>
           </>
         )}
+        <OwnStaff
+          role={role}
+          vehicle={role === "pa" ? "" : vehicle}
+          search={search}
+        />
       </div>
 
       {sharing && (
