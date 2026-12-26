@@ -1140,6 +1140,55 @@ const tripToDb = (t, uid) => ({
   created_at: t.createdAt || Date.now(),
 });
 
+// Someone who could work for us but doesn't yet (staff pool, P3-01)
+const poolFromDb = (p) => ({
+  id: p.id,
+  name: p.name || "",
+  phone: p.phone || "",
+  role: p.role || "driver",
+  postcode: p.postcode || "",
+  area: p.area || "",
+  town: p.town || "",
+  lat: p.lat ?? null,
+  lng: p.lng ?? null,
+  vehicleType: p.vehicle_type || "",
+  licence: p.licence || "",
+  notes: p.notes || "",
+  status: p.status || "available",
+  source: p.source || "office",
+  contacts: p.contacts || [],
+  lastContactAt: p.last_contact_at || null,
+  linkSentAt: p.link_sent_at || null,
+  newDetails: p.new_details || null,
+  applicationId: p.application_id || null,
+  staffId: p.staff_id || null,
+  createdAt: p.created_at,
+});
+const poolToDb = (p, uid) => ({
+  id: p.id,
+  user_id: uid,
+  name: p.name,
+  phone: p.phone || "",
+  role: p.role || "driver",
+  postcode: p.postcode || "",
+  area: p.area || "",
+  town: p.town || "",
+  lat: p.lat ?? null,
+  lng: p.lng ?? null,
+  vehicle_type: p.vehicleType || "",
+  licence: p.licence || "",
+  notes: p.notes || "",
+  status: p.status || "available",
+  source: p.source || "office",
+  contacts: p.contacts || [],
+  last_contact_at: p.lastContactAt || null,
+  link_sent_at: p.linkSentAt || null,
+  new_details: p.newDetails || null,
+  application_id: p.applicationId || null,
+  staff_id: p.staffId || null,
+  created_at: p.createdAt || Date.now(),
+});
+
 // ── Data helpers — all through the Supabase client, which refreshes the ──────
 // ── login token itself before each request ─────────────────────────────────
 const PAGE_SIZE = 1000; // Supabase returns at most 1,000 rows per request
@@ -1310,6 +1359,7 @@ export function AppProvider({ children }) {
   const [hmrcPayments, setRawHmrcPayments] = useState([]);
   const [householdBills, setRawHouseholdBills] = useState([]);
   const [mileageTrips, setRawMileageTrips] = useState([]);
+  const [staffPool, setRawStaffPool] = useState([]);
   const [loading, setLoading] = useState(true);
 
   // ── Save indicator state (shown in the header by Layout) ──────────────────
@@ -1430,6 +1480,7 @@ export function AppProvider({ children }) {
           hmp,
           hbl,
           mlt,
+          pol,
         ] = await Promise.all([
           fetchAll("staff_licences", "user_id", uid),
           fetchAll("staff_training", "user_id", uid),
@@ -1447,6 +1498,7 @@ export function AppProvider({ children }) {
           fetchAll("hmrc_payments", "user_id", uid),
           fetchAll("household_bills", "user_id", uid),
           fetchAll("mileage_trips", "user_id", uid),
+          fetchAll("staff_pool", "user_id", uid),
         ]);
         setRawStaffLicences(
           (lic.data || [])
@@ -1524,6 +1576,8 @@ export function AppProvider({ children }) {
             .sort((a, b) => (b.tripDate || "").localeCompare(a.tripDate || "")),
         );
         if (mlt.error) console.error("mileage_trips:", mlt.error);
+        setRawStaffPool((pol.data || []).map(poolFromDb).sort(byCreatedAsc));
+        if (pol.error) console.error("staff_pool:", pol.error);
 
         if (r.error) console.error("routes:", r.error);
         if (inv.error) console.error("invoices:", inv.error);
@@ -1561,6 +1615,7 @@ export function AppProvider({ children }) {
           "HMRC payments": hmp,
           "household bills": hbl,
           "mileage trips": mlt,
+          "staff pool": pol,
         })
           .filter(([, res]) => res.error)
           .map(([name]) => name);
@@ -1606,6 +1661,11 @@ export function AppProvider({ children }) {
       );
       if (!error && data) setRawApplications(data.map(applicationFromDb));
     };
+    const refreshPool = async () => {
+      const { data, error } = await fetchAll("staff_pool", "user_id", uid);
+      if (!error && data)
+        setRawStaffPool(data.map(poolFromDb).sort(byCreatedAsc));
+    };
 
     // Backup to realtime every 30s — skipped while the tab is hidden,
     // and run straight away when you come back to the tab
@@ -1613,6 +1673,7 @@ export function AppProvider({ children }) {
       if (document.hidden) return;
       refreshSubmissions();
       refreshApplications();
+      refreshPool();
     };
     const pollInterval = setInterval(poll, 30000);
     document.addEventListener("visibilitychange", poll);
@@ -1638,6 +1699,16 @@ export function AppProvider({ children }) {
           filter: `target_user_id=eq.${uid}`,
         },
         refreshApplications,
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "staff_pool",
+          filter: `user_id=eq.${uid}`,
+        },
+        refreshPool,
       )
       .subscribe();
 
@@ -1681,6 +1752,7 @@ export function AppProvider({ children }) {
     hmrcPayments,
     householdBills,
     mileageTrips,
+    staffPool,
   };
 
   // ── Closed months (Month Close) ─────────────────────────────────────────
@@ -2056,6 +2128,14 @@ export function AppProvider({ children }) {
       sort: (a, b) => (b.tripDate || "").localeCompare(a.tripDate || ""),
     },
   );
+  const setStaffPool = makeSetter(
+    "staffPool",
+    "staff_pool",
+    poolToDb,
+    poolFromDb,
+    setRawStaffPool,
+    { entity: "pool", sort: byCreatedAsc },
+  );
 
   const saveStaff = makeSetter(
     "staff",
@@ -2232,6 +2312,8 @@ export function AppProvider({ children }) {
         setHouseholdBills,
         mileageTrips,
         setMileageTrips,
+        staffPool,
+        setStaffPool,
       }}
     >
       {children}

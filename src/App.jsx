@@ -25,6 +25,7 @@ import AdminLicences from "./pages/AdminLicences";
 import Compliance from "./pages/Compliance";
 import Apply from "./pages/Apply";
 import Applications from "./pages/Applications";
+import StaffPool from "./pages/StaffPool";
 import StaffPortal from "./pages/StaffPortal";
 import InvoiceSubmissions from "./pages/InvoiceSubmissions";
 import Notes from "./pages/Notes";
@@ -110,6 +111,7 @@ function ProtectedRoutes() {
               <Route path="holidays" element={<HolidayCalendar />} />
               <Route path="/sys-admin-licences" element={<AdminLicences />} />
               <Route path="compliance" element={<Compliance />} />
+              <Route path="staff-pool" element={<StaffPool />} />
               <Route path="applications" element={<Applications />} />
               <Route
                 path="invoice-submissions"

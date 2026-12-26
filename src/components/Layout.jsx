@@ -27,6 +27,7 @@ const NAV = [
   { to: "/payments", label: "Staff Payments" },
   { to: "/staff-ledger", label: "Staff Ledger" },
   { to: "/compliance", label: "Compliance" },
+  { to: "/staff-pool", label: "Staff pool" },
   { to: "/applications", label: "Applications" },
   { to: "/invoice-submissions", label: "Invoice Submissions" },
   { to: "/reports", label: "Reports" },
@@ -131,6 +132,7 @@ export default function Layout() {
     billingRecipients,
     allocations,
     staff,
+    staffPool,
     notes,
   } = useApp();
   const { openNote } = useNotes();
@@ -200,13 +202,21 @@ export default function Layout() {
     null;
   const pendingCount =
     applications?.filter((a) => a.status === "pending").length || 0;
+  // People who added themselves to the pool, or sent new details
+  const poolWaiting = (staffPool || []).filter(
+    (p) => p.status === "new" || p.newDetails,
+  ).length;
   const pendingSubmissions =
     submissions?.filter((s) => s.status === "submitted").length || 0;
   const logoUrl = settings?.logoUrl || CONFIG.logoUrl;
   // Notes whose "remind me on" date has come
   const notesDue = dueReminders(notes || []).length;
   const alertCount =
-    pendingCount + pendingSubmissions + missingInvoices + notesDue;
+    pendingCount +
+    poolWaiting +
+    pendingSubmissions +
+    missingInvoices +
+    notesDue;
 
   return (
     <div className="flex h-dvh overflow-hidden bg-gray-50 dark:bg-gray-950">
@@ -319,6 +329,14 @@ export default function Layout() {
                     title={`${notesDue} note reminder${notesDue !== 1 ? "s" : ""} due`}
                   >
                     {notesDue}
+                  </span>
+                )}
+                {label === "Staff pool" && poolWaiting > 0 && (
+                  <span
+                    className="ml-1 bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center"
+                    title={`${poolWaiting} waiting for you`}
+                  >
+                    {poolWaiting}
                   </span>
                 )}
                 {label === "Applications" && pendingCount > 0 && (
