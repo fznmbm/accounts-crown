@@ -3,7 +3,8 @@ import { useApp } from "../context/AppContext";
 import PageHeader from "../components/PageHeader";
 import Modal, { FormField, FormGrid, ModalFooter } from "../components/Modal";
 import EmptyState from "../components/EmptyState";
-import { uid, fmtD } from "../lib/utils";
+import { uid, fmtD, safeForHtml } from "../lib/utils";
+import { CONTACT_HOW, licenceText, phoneKey } from "../lib/pool";
 import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
 
@@ -16,8 +17,20 @@ const STATUS_STYLE = {
     "bg-red-100   dark:bg-red-900/30   text-red-700   dark:text-red-400",
 };
 
+const POSITION = { driver: "Driver", pa: "PA", driver_pa: "Driver and PA" };
+
 export default function Applications() {
-  const { applications, setApplications, staff, setStaff, settings } = useApp();
+  const {
+    applications,
+    setApplications,
+    staff,
+    setStaff,
+    staffPool = [],
+    setStaffPool,
+    staffLicences = [],
+    setStaffLicences,
+    settings,
+  } = useApp();
   const showConfirm = useConfirm();
 
   const [filter, setFilter] = useState("pending");
@@ -33,6 +46,7 @@ export default function Applications() {
     notes: "",
   });
   const [adminNotes, setAdminNotes] = useState("");
+  const [saving, setSaving] = useState(false);
 
   const filtered = useMemo(
     () =>
@@ -51,7 +65,7 @@ export default function Applications() {
     [applications],
   );
 
-  const updateStatus = (app, status, notes = "") => {
+  const updateStatus = (app, status, notes = "") =>
     setApplications(
       applications.map((a) =>
         a.id === app.id
@@ -59,11 +73,20 @@ export default function Applications() {
           : a,
       ),
     );
-  };
+
+  // The same person in the staff pool, by mobile number
+  const inPool = (app) =>
+    staffPool.find(
+      (p) => p.phone && phoneKey(p.phone) === phoneKey(app?.phone),
+    );
+  /** A licence record can be started when we know which council it's from */
+  const licenceFrom = (p, type) =>
+    type !== "pa" && p?.licence && p.licence !== "none" ? p.licence : "";
 
   const openApprove = (app) => {
+    setAdminNotes("");
     setApproveForm({
-      type: app.positionType === "pa" ? "pa" : "driver",
+      type: POSITION[app.positionType] ? app.positionType : "driver",
       phone: app.phone || "",
       email: app.email || "",
       dateOfBirth: app.dbsDob || "",
@@ -74,30 +97,108 @@ export default function Applications() {
     setShowApproveModal(app);
   };
 
-  const confirmApprove = () => {
+  const confirmApprove = async () => {
+    if (saving) return;
     const app = showApproveModal;
-    // Create staff record
+    const person = inPool(app);
+    const { type } = approveForm;
+    const key = phoneKey(approveForm.phone);
+    const already = staff.find(
+      (s) => key.length === 10 && phoneKey(s.phone) === key,
+    );
+    if (already) {
+      const yes = await showConfirm({
+        title: `${already.name} is already in Staff with this number`,
+        message: "This adds a second staff record for the same number.",
+        type: "warning",
+        confirmLabel: "Add anyway",
+      });
+      if (!yes) return;
+    }
+
+    const council = licenceFrom(person, type);
+    // What we knew from the pool moves into their staff notes
+    const fromPool = person
+      ? [
+          person.notes,
+          type !== "pa" &&
+            !council &&
+            [person.vehicleType, licenceText(person.licence)]
+              .filter(Boolean)
+              .join(", "),
+          ...person.contacts
+            .filter((c) => c.text)
+            .map((c) => `${fmtD(c.at)}, ${CONTACT_HOW[c.how]}: ${c.text}`),
+        ].filter(Boolean)
+      : [];
     const newStaff = {
       id: uid(),
-      name: app.fullName,
-      shortName: app.fullName.split(" ")[0],
-      type: approveForm.type,
+      name: app.fullName.trim(),
+      shortName: app.fullName.trim().split(" ")[0],
+      type,
       status: "active",
       phone: approveForm.phone,
       email: approveForm.email,
       dateOfBirth: approveForm.dateOfBirth || "",
       nationality: approveForm.nationality || "",
       address: approveForm.address || "",
-      notes: approveForm.notes || `Created from application ${app.id}`,
+      notes:
+        approveForm.notes ||
+        fromPool.join("\n") ||
+        `Created from application ${app.id}`,
       createdAt: Date.now(),
     };
-    setStaff([...staff, newStaff]);
-    updateStatus(app, "approved", adminNotes);
+
+    setSaving(true);
+    // One at a time, staff first: if that fails nothing else has changed
+    if (!(await setStaff([...staff, newStaff]))) {
+      setSaving(false);
+      return; // message shown; the form stays open
+    }
+    const missed = [];
+    if (!(await updateStatus(app, "approved", adminNotes)))
+      missed.push("mark the application as approved");
+    let moved = true;
+    if (council) {
+      moved = await setStaffLicences([
+        ...staffLicences,
+        {
+          id: uid(),
+          staffId: newStaff.id,
+          authority: council,
+          vehicleType: person.vehicleType,
+          documents: [],
+          notes: "",
+          createdAt: Date.now(),
+        },
+      ]);
+      if (!moved) missed.push("add their licence in Compliance");
+    }
+    // They leave the pool only once everything we knew is in Staff
+    if (person && moved) {
+      const gone = await setStaffPool(
+        staffPool.filter((p) => p.id !== person.id),
+        {
+          action: "delete",
+          id: person.id,
+          label: "Staff pool: person moved to staff",
+        },
+      );
+      if (!gone) missed.push("delete them from the Staff pool");
+    }
+    setSaving(false);
     setShowApproveModal(null);
     setViewing(null);
-    toast.success(
-      `${app.fullName} added to staff as ${approveForm.type.replace("_", "/")} and application marked approved.`,
-    );
+    if (missed.length)
+      toast.error(
+        `${newStaff.name} is in Staff, but these didn't save. Please do them yourself: ${missed.join(", ")}.`,
+        { duration: 20000 },
+      );
+    else
+      toast.success(
+        `${newStaff.name} is now in Staff.${council ? " Add their licence dates in Compliance." : ""}`,
+        { duration: 8000 },
+      );
   };
 
   const reject = async (app) => {
@@ -108,12 +209,13 @@ export default function Applications() {
       input: { label: "Reason (optional)", placeholder: "e.g. No valid badge" },
     });
     if (notes === null) return; // cancelled
-    updateStatus(app, "rejected", notes);
+    if (!(await updateStatus(app, "rejected", notes))) return;
     setViewing(null);
     toast.success("Application rejected.");
   };
 
-  const printApplication = (app) => {
+  const printApplication = (record) => {
+    const app = safeForHtml(record);
     const fmtD2 = (d) =>
       d
         ? new Date(d).toLocaleDateString("en-GB", {
@@ -177,7 +279,7 @@ export default function Applications() {
       <p class="sub">${app.fullName} — Applied ${new Date(app.createdAt).toLocaleDateString("en-GB")}</p>
       <div class="meta">
         <div class="mi"><p>Status</p><p><span class="chip chip-${app.status}">${app.status}</span></p></div>
-        <div class="mi"><p>Position</p><p style="text-transform:capitalize">${app.positionType}</p></div>
+        <div class="mi"><p>Position</p><p>${POSITION[app.positionType] || app.positionType}</p></div>
         <div class="mi"><p>Applied</p><p>${new Date(app.createdAt).toLocaleDateString("en-GB")}</p></div>
       </div>
       ${section(
@@ -329,8 +431,8 @@ ${section(
                       >
                         {app.status}
                       </span>
-                      <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 capitalize">
-                        {app.positionType}
+                      <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300">
+                        {POSITION[app.positionType] || app.positionType}
                       </span>
                     </div>
                   </div>
@@ -436,8 +538,8 @@ ${section(
                 >
                   {viewing.status}
                 </span>
-                <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 capitalize">
-                  {viewing.positionType}
+                <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300">
+                  {POSITION[viewing.positionType] || viewing.positionType}
                 </span>
               </div>
 
@@ -616,6 +718,14 @@ ${section(
             <div className="p-3 bg-blue-50 dark:bg-blue-900/10 border border-blue-200 dark:border-blue-800 rounded-lg text-xs text-blue-700 dark:text-blue-400">
               ℹ This will create a new staff record from the application. Review
               the details below before confirming.
+              {inPool(showApproveModal) && (
+                <span className="block mt-1.5 font-medium">
+                  They're in your Staff pool.{" "}
+                  {licenceFrom(inPool(showApproveModal), approveForm.type) &&
+                    `Their ${inPool(showApproveModal).licence} licence${inPool(showApproveModal).vehicleType ? ` and ${inPool(showApproveModal).vehicleType}` : ""} will be added to Compliance. `}
+                  Your notes move to Staff and they leave the pool.
+                </span>
+              )}
             </div>
 
             <FormField label="Staff type">
@@ -694,8 +804,12 @@ ${section(
             >
               Cancel
             </button>
-            <button className="btn-primary" onClick={confirmApprove}>
-              ✓ Create staff member
+            <button
+              className="btn-primary"
+              disabled={saving}
+              onClick={confirmApprove}
+            >
+              {saving ? "Saving…" : "✓ Create staff member"}
             </button>
           </ModalFooter>
         </Modal>

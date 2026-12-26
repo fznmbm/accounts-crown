@@ -11,6 +11,7 @@ import {
   YEARS,
   currentMonth,
   currentYear,
+  safeForHtml,
 } from "../lib/utils";
 import { getExpectedSubmissions, claimDueDate } from "../lib/monthStatus";
 import { checkClaim, dayLabel, itemsText } from "../lib/claimCheck";
@@ -326,7 +327,8 @@ export default function InvoiceSubmissions() {
     if (viewing?.id === sub.id) setViewing({ ...sub, status: "rejected" });
   };
 
-  const printSubmission = (sub) => {
+  const printSubmission = (record) => {
+    const sub = safeForHtml(record);
     const fmtA = (n) =>
       `£${Number(n || 0).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     const fmtD = (d) =>

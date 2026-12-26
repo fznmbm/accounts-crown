@@ -303,3 +303,28 @@ export const getAllocDetailForStaff = (a, staffId) => {
     );
   return parts.join(" + ");
 };
+
+/**
+ * A copy of a record that's safe to put in a page we write ourselves (print
+ * views): anything typed by an applicant or driver shows as plain text.
+ */
+export const safeForHtml = (value) => {
+  if (typeof value === "string")
+    return value.replace(
+      /[&<>"']/g,
+      (c) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[c],
+    );
+  if (Array.isArray(value)) return value.map(safeForHtml);
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, safeForHtml(v)]),
+    );
+  return value;
+};

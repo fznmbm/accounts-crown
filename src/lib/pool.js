@@ -28,6 +28,13 @@ export const phoneKey = (phone) =>
     .replace(/\D/g, "")
     .slice(-10);
 
+/** The contact log in words */
+export const CONTACT_HOW = {
+  call: "Called",
+  whatsapp: "WhatsApp",
+  note: "Note",
+};
+
 /** "Crawley licence", "No licence yet" or "" */
 export const licenceText = (licence) =>
   licence === "none" ? "No licence yet" : licence ? `${licence} licence` : "";
