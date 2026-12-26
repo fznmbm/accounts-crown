@@ -24,6 +24,7 @@ import HolidayCalendar from "./pages/HolidayCalendar";
 import AdminLicences from "./pages/AdminLicences";
 import Compliance from "./pages/Compliance";
 import Apply from "./pages/Apply";
+import Join from "./pages/Join";
 import Applications from "./pages/Applications";
 import StaffPool from "./pages/StaffPool";
 import StaffPortal from "./pages/StaffPortal";
@@ -164,6 +165,7 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/apply" element={<Apply />} />
+          <Route path="/join" element={<Join />} />
           <Route path="/staff/:token" element={<StaffPortal />} />
           <Route path="/signup" element={<Signup />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />

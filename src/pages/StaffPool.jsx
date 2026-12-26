@@ -6,6 +6,7 @@ import PageHeader from "../components/PageHeader";
 import EmptyState from "../components/EmptyState";
 import Modal, { ModalFooter } from "../components/Modal";
 import PoolFields, { Choices } from "../components/PoolFields";
+import SharePoolLink from "../components/SharePoolLink";
 import { uid } from "../lib/utils";
 import { waNumber } from "../lib/shareFile";
 import {
@@ -87,6 +88,7 @@ export default function StaffPool() {
   const [errors, setErrors] = useState({});
   const [talk, setTalk] = useState(null); // { id, how, text, status }
   const [saving, setSaving] = useState(false);
+  const [sharing, setSharing] = useState(false);
 
   const vehicleTypes = settings?.vehicleTypes || DEFAULT_SETTINGS.vehicleTypes;
   const councils =
@@ -492,13 +494,22 @@ export default function StaffPool() {
             : "People who could work for you"
         }
         actions={
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={() => openForm()}
-          >
-            + Add to pool
-          </button>
+          <>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setSharing(true)}
+            >
+              🔗 Share link
+            </button>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => openForm()}
+            >
+              + Add to pool
+            </button>
+          </>
         }
       />
 
@@ -563,7 +574,7 @@ export default function StaffPool() {
           <EmptyState
             icon="👋"
             title="Nobody in the pool yet"
-            description="Add anyone who asks you for work, so you can find them when a new route comes up."
+            description="Add anyone who asks you for work, or share the link so they add themselves."
             action={
               <button
                 type="button"
@@ -614,6 +625,14 @@ export default function StaffPool() {
           </>
         )}
       </div>
+
+      {sharing && (
+        <SharePoolLink
+          company={settings?.companyName}
+          off={!!settings?.poolLinkOff}
+          onClose={() => setSharing(false)}
+        />
+      )}
 
       {form && (
         <Modal

@@ -7,6 +7,7 @@ import { POOL_ROLES, findPostcode, placeText, tidyPostcode } from "../lib/pool";
 //   form, onChange — the person, and (changes) → void to merge into it
 //   errors         — { field: message } to show under a field
 //   vehicleTypes, councils — the lists from Settings
+//   self           — they're filling it in themselves (public link)
 
 export function Choices({ label, options, value, onChange, error }) {
   return (
@@ -36,7 +37,7 @@ export function Choices({ label, options, value, onChange, error }) {
 
 function Problem({ id, text }) {
   return text ? (
-    <p id={id} className="text-xs text-red-600 dark:text-red-400">
+    <p id={id} data-problem className="text-xs text-red-600 dark:text-red-400">
       {text}
     </p>
   ) : null;
@@ -156,7 +157,7 @@ export default function PoolFields({
   errors = {},
   vehicleTypes,
   councils,
-  placeHint,
+  self = false,
 }) {
   const licenceId = useId();
   const drives = form.role !== "pa";
@@ -175,7 +176,7 @@ export default function PoolFields({
   return (
     <div className="space-y-4">
       <Choices
-        label="Role"
+        label={self ? "I'm a" : "Role"}
         options={POOL_ROLES}
         value={form.role}
         error={errors.role}
@@ -204,7 +205,7 @@ export default function PoolFields({
         form={form}
         onChange={onChange}
         error={errors.area}
-        hint={placeHint}
+        hint={self ? "We use this to find you work nearby." : undefined}
       />
       {drives && (
         <>
@@ -246,7 +247,7 @@ export default function PoolFields({
         rows={2}
         value={form.notes}
         maxLength={500}
-        placeholder="e.g. days or times they can work"
+        placeholder={`e.g. days or times ${self ? "you" : "they"} can work`}
         onChange={(e) => onChange({ notes: e.target.value })}
       />
     </div>

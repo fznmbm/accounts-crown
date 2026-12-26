@@ -1297,6 +1297,31 @@ export default function Settings() {
             />
           </div>
 
+          {/* Staff pool link */}
+          <div className="card p-5 space-y-4">
+            <h2 className="section-title pb-2 border-b border-gray-100 dark:border-gray-700">
+              Staff pool link
+            </h2>
+            <label className="flex items-start gap-2.5 text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
+              <input
+                type="checkbox"
+                className="w-4 h-4 rounded mt-0.5"
+                checked={!form.poolLinkOff}
+                onChange={(e) => {
+                  const poolLinkOff = !e.target.checked;
+                  setForm((p) => ({ ...p, poolLinkOff }));
+                }}
+              />
+              <span>
+                People can add themselves with the link
+                <span className="block text-xs text-gray-500 dark:text-gray-400">
+                  Turn this off when you have enough people. Anyone opening the
+                  link will see that you're not taking new details.
+                </span>
+              </span>
+            </label>
+          </div>
+
           {/* Training types */}
           <div className="card p-5 space-y-4">
             <h2 className="section-title pb-2 border-b border-gray-100 dark:border-gray-700">
