@@ -34,6 +34,7 @@ export const DEFAULT_SETTINGS = {
     "Wealden",
     "Other",
   ],
+  vehicleTypes: ["Saloon", "Estate", "MPV6", "MPV8", "WAV"],
   trainingTypes: [
     { name: "Safeguarding", renewalYears: 3 },
     { name: "Disability Awareness", renewalYears: 3 },

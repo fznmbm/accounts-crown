@@ -1864,3 +1864,183 @@ alter table public.attendance add column if not exists rate_band text;
 select column_name, data_type from information_schema.columns
  where table_schema = 'public' and table_name = 'attendance'
    and column_name = 'rate_band';
+
+   -- ============================================================
+-- 35. UPDATE 2026-12-26 — Staff pool (P3-01 to P3-03, P3-07)
+-- People who could drive or work as a PA for us, added by the office or by
+-- themselves through a public link. The link can only call the two functions
+-- below: nobody outside can read or change this table.
+
+create table if not exists public.staff_pool (
+  id               text primary key default gen_random_uuid()::text,
+  user_id          uuid not null,
+  name             text not null,
+  phone            text not null default '',
+  role             text not null default 'driver'
+                   check (role in ('driver','pa','driver_pa')),
+  postcode         text not null default '',
+  area             text not null default '',
+  town             text not null default '',
+  lat              double precision,
+  lng              double precision,
+  vehicle_type     text not null default '',
+  licence          text not null default '',   -- council, or 'none'
+  notes            text not null default '',
+  status           text not null default 'available'
+                   check (status in ('new','available','not_now','joined')),
+  source           text not null default 'office'
+                   check (source in ('office','link')),
+  contacts         jsonb not null default '[]'::jsonb,  -- calls and messages
+  last_contact_at  timestamptz,
+  link_sent_at     timestamptz,   -- last time they used the link
+  new_details      jsonb,         -- sent again: waiting for the office to accept
+  application_id   text,
+  staff_id         text,
+  created_at       bigint not null default (extract(epoch from now()) * 1000)::bigint,
+  updated_at       timestamptz not null default now(),
+  created_by       uuid default auth.uid(),
+  updated_by       uuid
+);
+
+create index if not exists staff_pool_user_idx
+  on public.staff_pool (user_id, status);
+
+alter table public.staff_pool enable row level security;
+drop policy if exists data_access on public.staff_pool;
+create policy data_access on public.staff_pool
+  for all to authenticated
+  using ((user_id = auth.uid()) or is_workspace_member(user_id))
+  with check ((user_id = auth.uid()) or is_workspace_member(user_id));
+revoke all on public.staff_pool from anon;
+grant select, insert, update, delete on public.staff_pool to authenticated;
+
+drop trigger if exists trg_stamp_row on public.staff_pool;
+create trigger trg_stamp_row
+  before insert or update on public.staff_pool
+  for each row execute function public.stamp_row();
+
+-- New people show up straight away
+do $$
+begin
+  if not exists (select 1 from pg_publication_tables
+                 where pubname = 'supabase_realtime'
+                   and schemaname = 'public' and tablename = 'staff_pool') then
+    alter publication supabase_realtime add table public.staff_pool;
+  end if;
+end $$;
+
+-- What the public form shows: company name and the two lists, nothing else
+create or replace function public.pool_form_options(p_owner uuid)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'open',         coalesce(s.data->>'poolLinkOff', 'false') <> 'true',
+    'companyName',  coalesce(s.data->>'companyName', ''),
+    'vehicleTypes', s.data->'vehicleTypes',
+    'councils',     s.data->'licensingAuthorities')
+  from public.settings s
+  where s.user_id = p_owner
+  limit 1;
+$$;
+
+-- Someone adding themselves. Returns ok, invalid, busy or closed.
+create or replace function public.pool_join(p_owner uuid, p_form jsonb)
+returns text language plpgsql security definer set search_path = public as $$
+declare
+  v_name     text := left(trim(coalesce(p_form->>'name', '')), 100);
+  v_phone    text := left(trim(coalesce(p_form->>'phone', '')), 30);
+  v_key      text := right(regexp_replace(v_phone, '\D', '', 'g'), 10);
+  v_role     text := coalesce(p_form->>'role', '');
+  v_postcode text := left(upper(trim(coalesce(p_form->>'postcode', ''))), 10);
+  v_area     text := left(trim(coalesce(p_form->>'area', '')), 80);
+  v_town     text := left(trim(coalesce(p_form->>'town', '')), 80);
+  v_vehicle  text := left(trim(coalesce(p_form->>'vehicleType', '')), 40);
+  v_licence  text := left(trim(coalesce(p_form->>'licence', '')), 60);
+  v_notes    text := left(trim(coalesce(p_form->>'notes', '')), 500);
+  v_lat      double precision;
+  v_lng      double precision;
+  v_id       text;
+  v_status   text;
+begin
+  -- A hidden box people can't see: only automated spam fills it in
+  if coalesce(p_form->>'website', '') <> '' then return 'ok'; end if;
+
+  if not exists (select 1 from public.settings
+                 where user_id = p_owner
+                   and coalesce(data->>'poolLinkOff', 'false') <> 'true') then
+    return 'closed';
+  end if;
+
+  if length(v_name) < 2 or length(v_key) < 10
+     or v_role not in ('driver', 'pa', 'driver_pa')
+     or v_area = '' or v_town = '' then
+    return 'invalid';
+  end if;
+  if v_role = 'pa' then v_vehicle := ''; v_licence := ''; end if;
+  if jsonb_typeof(p_form->'lat') = 'number'
+     and jsonb_typeof(p_form->'lng') = 'number'
+     and (p_form->>'lat')::numeric between 49 and 61
+     and (p_form->>'lng')::numeric between -9 and 2 then
+    v_lat := (p_form->>'lat')::double precision;
+    v_lng := (p_form->>'lng')::double precision;
+  end if;
+
+  -- One at a time per company, so the checks below can't be raced
+  perform pg_advisory_xact_lock(hashtext('pool_join' || p_owner::text));
+  if (select count(*) from public.staff_pool
+      where user_id = p_owner
+        and link_sent_at > now() - interval '1 hour') >= 30
+     or (select count(*) from public.staff_pool
+         where user_id = p_owner and status = 'new') >= 300 then
+    return 'busy';
+  end if;
+
+  select id, status into v_id, v_status
+    from public.staff_pool
+   where user_id = p_owner
+     and right(regexp_replace(phone, '\D', '', 'g'), 10) = v_key
+   order by created_at desc limit 1;
+
+  if v_id is null then
+    insert into public.staff_pool
+      (user_id, name, phone, role, postcode, area, town, lat, lng,
+       vehicle_type, licence, notes, status, source, link_sent_at)
+    values
+      (p_owner, v_name, v_phone, v_role, v_postcode, v_area, v_town, v_lat,
+       v_lng, v_vehicle, v_licence, v_notes, 'new', 'link', now());
+  elsif v_status = 'new' then
+    -- Not looked at yet: their latest details replace the first ones
+    update public.staff_pool set
+      name = v_name, phone = v_phone, role = v_role, postcode = v_postcode,
+      area = v_area, town = v_town, lat = v_lat, lng = v_lng,
+      vehicle_type = v_vehicle, licence = v_licence, notes = v_notes,
+      link_sent_at = now()
+    where id = v_id;
+  else
+    -- Already in the pool: kept to one side until the office accepts them
+    update public.staff_pool set
+      link_sent_at = now(),
+      new_details = jsonb_build_object(
+        'name', v_name, 'phone', v_phone, 'role', v_role,
+        'postcode', v_postcode, 'area', v_area, 'town', v_town,
+        'lat', v_lat, 'lng', v_lng, 'vehicleType', v_vehicle,
+        'licence', v_licence, 'notes', v_notes)
+    where id = v_id;
+  end if;
+  return 'ok';
+end $$;
+
+revoke all on function public.pool_form_options(uuid) from public;
+revoke all on function public.pool_join(uuid, jsonb) from public;
+grant execute on function public.pool_form_options(uuid) to anon, authenticated;
+grant execute on function public.pool_join(uuid, jsonb) to anon, authenticated;
+
+-- Vehicle type for current staff, so they show in the same search
+alter table public.staff_licences
+  add column if not exists vehicle_type text not null default '';
+
+-- Check: 26 rows (25 staff_pool columns and staff_licences.vehicle_type)
+select table_name, column_name from information_schema.columns
+ where table_schema = 'public'
+   and (table_name = 'staff_pool'
+        or (table_name = 'staff_licences' and column_name = 'vehicle_type'))
+ order by table_name, ordinal_position;

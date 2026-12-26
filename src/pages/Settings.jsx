@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useApp, DEFAULT_SETTINGS } from "../context/AppContext";
 import { CONFIG } from "../config";
 import PageHeader from "../components/PageHeader";
+import ListEditor from "../components/ListEditor";
 import Modal, { FormField, FormGrid, ModalFooter } from "../components/Modal";
 import { uid, MONTHS } from "../lib/utils";
 import {
@@ -1275,6 +1276,25 @@ export default function Settings() {
                 + Add
               </button>
             </div>
+          </div>
+
+          {/* Vehicle types */}
+          <div className="card p-5 space-y-4">
+            <h2 className="section-title pb-2 border-b border-gray-100 dark:border-gray-700">
+              Vehicle types
+            </h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Used in the Staff pool and for your own drivers' vehicles, in this
+              order.
+            </p>
+            <ListEditor
+              items={form.vehicleTypes || []}
+              onChange={(vehicleTypes) =>
+                setForm((p) => ({ ...p, vehicleTypes }))
+              }
+              name="vehicle type"
+              placeholder="e.g. Minibus"
+            />
           </div>
 
           {/* Training types */}
