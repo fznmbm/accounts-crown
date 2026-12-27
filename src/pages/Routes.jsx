@@ -8,6 +8,7 @@ import EmptyState from "../components/EmptyState";
 import RunTimes, { RunTimesFields } from "../components/RunTimes";
 import CanItJoin from "../components/CanItJoin";
 import { runTimesProblem, runTimesText, tidyRunTimes } from "../lib/runTimes";
+import { clashText, clashesOf } from "../lib/joinRoutes";
 import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
 import {
@@ -467,6 +468,31 @@ export default function Routes() {
     if (runTimesProblem(form.runTimes)) {
       toast.error(runTimesProblem(form.runTimes));
       return;
+    }
+    // Someone on two routes they can't both do. Only what's new, so a clash
+    // you've already accepted isn't asked about on every save
+    const today = new Date().toLocaleDateString("en-CA");
+    const known = new Set(
+      (editing ? clashesOf(editing, routes, today) : []).map((c) => c.key),
+    );
+    const clashes = clashesOf(
+      {
+        ...form,
+        id: editing?.id || "",
+        active: form.active === true || form.active === "true",
+        suspended: form.suspended === true || form.suspended === "true",
+      },
+      routes,
+      today,
+    ).filter((c) => !known.has(c.key));
+    if (clashes.length) {
+      const ok = await showConfirm({
+        title: "These routes clash",
+        message: `${clashes.map((c) => clashText(c, staff)).join(" ")} Save anyway?`,
+        type: "warning",
+        confirmLabel: "Save anyway",
+      });
+      if (!ok) return;
     }
     const record = {
       id: editing?.id || uid(),

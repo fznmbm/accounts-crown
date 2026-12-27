@@ -194,3 +194,67 @@ export function whoCanJoin({ times, days, role, people, routes, today }) {
   out.half.sort(best);
   return out;
 }
+
+/**
+ * Where a route's own staff can't also do another route they're on:
+ *   [{ key, id, role, leg, route, free, drive }]
+ * `free` and `drive` (minutes) are only there when it's the drive between the
+ * two that doesn't fit; without them the runs are at the same time.
+ */
+export function clashesOf(route, routes, today) {
+  if (!isRunning(route, today)) return [];
+  const out = [];
+  ["driver", "pa"].forEach((role) => {
+    const [am, pm] =
+      role === "pa"
+        ? ["primaryPAId", "pmPaId"]
+        : ["primaryDriverId", "pmDriverId"];
+    ["am", "pm"].forEach((leg) => {
+      const id =
+        leg === "pm" && route.splitStaff && route[pm] ? route[pm] : route[am];
+      const run = journey(route.runTimes, leg);
+      if (!id || !run) return;
+      const others = routes.filter(
+        (r) =>
+          r.id !== route.id &&
+          isRunning(r, today) &&
+          // One ending before the other starts isn't a clash
+          !(r.lastRunDay && route.firstRunDay > r.lastRunDay) &&
+          !(route.lastRunDay && r.firstRunDay > route.lastRunDay) &&
+          (isOn(r, id, "driver", leg) || isOn(r, id, "pa", leg)),
+      );
+      const fit = fitJourney(
+        run,
+        others,
+        leg,
+        route.operationalDays || [1, 2, 3, 4, 5],
+      );
+      if (fit.status !== "no") return;
+      const add = (r, more) =>
+        out.push({
+          key: [id, role, leg, r.id].join("|"),
+          id,
+          role,
+          leg,
+          route: r,
+          ...more,
+        });
+      if (fit.clash) add(fit.clash);
+      else
+        fit.next
+          .filter((n) => n.spare != null && n.spare < -TIGHT)
+          .forEach((n) => add(n.route, { free: n.free, drive: n.drive }));
+    });
+  });
+  return out;
+}
+
+/** "Sam is on Route 3502 at the same time in the AM." */
+export const clashText = (c, staff) => {
+  const name = staff.find((s) => s.id === c.id)?.name || "This person";
+  const number = String(c.route.number || "").trim();
+  const half = c.leg.toUpperCase();
+  return c.drive == null
+    ? `${name} is on Route ${number} at the same time in the ${half}.`
+    : `${name} has ${c.free} min between this and Route ${number} in the ${half}, and the drive is roughly ${c.drive} min.`;
+};

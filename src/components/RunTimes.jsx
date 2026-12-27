@@ -11,6 +11,7 @@ import {
   runTimesText,
   tidyRunTimes,
 } from "../lib/runTimes";
+import { clashText, clashesOf } from "../lib/joinRoutes";
 
 const sortNum = (a, b) =>
   cleanNum(a.number).localeCompare(cleanNum(b.number), "en", {
@@ -148,7 +149,7 @@ export function RunTimesFields({ value, onChange }) {
 
 /** Every route's run times on one screen */
 export default function RunTimes({ onClose }) {
-  const { routes, setRoutes, pupils = [] } = useApp();
+  const { routes, setRoutes, staff = [], pupils = [] } = useApp();
   const [drafts, setDrafts] = useState({}); // route id → run times changed here
   const [fromChildren, setFromChildren] = useState([]); // filled in for them
   const [saving, setSaving] = useState(false);
@@ -179,6 +180,15 @@ export default function RunTimes({ onClose }) {
       JSON.stringify(tidyRunTimes(drafts[r.id])) !==
         JSON.stringify(tidyRunTimes(r.runTimes)),
   );
+
+  // Two routes one person can't do both of: a real clash, or a wrong time
+  const clashes = useMemo(() => {
+    const today = new Date().toLocaleDateString("en-CA");
+    const now = routes.map((r) =>
+      r.id in drafts ? { ...r, runTimes: tidyRunTimes(drafts[r.id]) } : r,
+    );
+    return Object.fromEntries(now.map((r) => [r.id, clashesOf(r, now, today)]));
+  }, [routes, drafts]);
 
   const toggle = (r) => {
     if (open === r.id) return setOpen(null);
