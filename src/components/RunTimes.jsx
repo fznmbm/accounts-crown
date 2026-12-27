@@ -260,9 +260,13 @@ export default function RunTimes({ onClose }) {
                   </span>
                 </span>
                 <span className="flex items-center gap-2 flex-shrink-0">
-                  <span className={isDone ? "chip-green" : "chip-amber"}>
-                    {isDone ? "Done" : text ? "Not finished" : "No times yet"}
-                  </span>
+                  {clashes[r.id]?.length > 0 ? (
+                    <span className="chip-red">Clash</span>
+                  ) : (
+                    <span className={isDone ? "chip-green" : "chip-amber"}>
+                      {isDone ? "Done" : text ? "Not finished" : "No times yet"}
+                    </span>
+                  )}
                   <span aria-hidden="true" className="text-gray-400">
                     {isOpen ? "▴" : "▾"}
                   </span>
@@ -270,6 +274,12 @@ export default function RunTimes({ onClose }) {
               </button>
               {isOpen && (
                 <div className="pb-4 space-y-3">
+                  {clashes[r.id]?.length > 0 && (
+                    <p className="alert-warn !p-3 text-sm text-amber-900 dark:text-amber-200">
+                      {clashes[r.id].map((c) => clashText(c, staff)).join(" ")}{" "}
+                      Check the times are right.
+                    </p>
+                  )}
                   {fromChildren.includes(r.id) && (
                     <p className="alert-info !p-3 text-sm text-blue-900 dark:text-blue-200">
                       Started from the children's details on this route. Check
