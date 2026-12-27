@@ -2158,3 +2158,15 @@ select table_name, column_name from information_schema.columns
    and (table_name = 'staff_pool'
         or (table_name = 'staff_licences' and column_name = 'vehicle_type'))
  order by table_name, ordinal_position;
+
+ -- ============================================================
+-- 36. UPDATE 2026-12-27 — Run times (P3-08)
+-- When each route starts and finishes, and where, so a new route can be
+-- joined to one we already run. Empty = not entered yet.
+
+alter table public.routes add column if not exists run_times jsonb;
+
+-- Check: 1 row, run_times | jsonb
+select column_name, data_type from information_schema.columns
+ where table_schema = 'public' and table_name = 'routes'
+   and column_name = 'run_times';

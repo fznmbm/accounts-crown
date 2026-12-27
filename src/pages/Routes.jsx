@@ -5,6 +5,8 @@ import PageHeader from "../components/PageHeader";
 import Modal, { FormField, FormGrid, ModalFooter } from "../components/Modal";
 import Badge from "../components/Badge";
 import EmptyState from "../components/EmptyState";
+import RunTimes, { RunTimesFields } from "../components/RunTimes";
+import { runTimesProblem, runTimesText, tidyRunTimes } from "../lib/runTimes";
 import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
 import {
@@ -82,6 +84,7 @@ export default function Routes() {
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY);
   const [search, setSearch] = useState("");
+  const [showTimes, setShowTimes] = useState(false);
   // Opens on Active; remembers the last choice on this device
   const [filter, setFilter] = useState(
     () => localStorage.getItem("routes_filter") || "active",
@@ -459,9 +462,14 @@ export default function Routes() {
       });
       if (!ok) return;
     }
+    if (runTimesProblem(form.runTimes)) {
+      toast.error(runTimesProblem(form.runTimes));
+      return;
+    }
     const record = {
       id: editing?.id || uid(),
       ...form,
+      runTimes: tidyRunTimes(form.runTimes),
       number: cleanNum(form.number),
       name: (form.name || "").trim(), // no stray spaces before/after
       dailyRate: parseFloat(form.dailyRate) || 0,
@@ -773,9 +781,17 @@ export default function Routes() {
         title="Routes"
         subtitle={`${routes.filter((r) => r.active).length} active routes`}
         actions={
-          <button className="btn-primary" onClick={openAdd}>
-            + Add route
-          </button>
+          <>
+            <button
+              className="btn-secondary"
+              onClick={() => setShowTimes(true)}
+            >
+              🕗 Run times
+            </button>
+            <button className="btn-primary" onClick={openAdd}>
+              + Add route
+            </button>
+          </>
         }
       />
 
@@ -1016,6 +1032,8 @@ export default function Routes() {
           </>
         )}
       </div>
+
+      {showTimes && <RunTimes onClose={() => setShowTimes(false)} />}
 
       {showModal && (
         <Modal
@@ -1798,6 +1816,24 @@ export default function Routes() {
                 </div>
               ))}
             </div>
+            <details className="pt-3 border-t border-gray-100 dark:border-gray-700">
+              <summary className="label cursor-pointer min-h-11 sm:min-h-0 flex items-center gap-2">
+                🕗 Run times
+                <span className="normal-case font-normal tracking-normal">
+                  {runTimesText(form.runTimes) || "not entered yet"}
+                </span>
+                <span aria-hidden="true" className="ml-auto text-gray-400">
+                  ▾
+                </span>
+              </summary>
+              <div className="pt-3">
+                <RunTimesFields
+                  value={form.runTimes}
+                  onChange={(runTimes) => setForm((p) => ({ ...p, runTimes }))}
+                />
+              </div>
+            </details>
+
             <div className="pt-2 border-t border-gray-100 dark:border-gray-700">
               <p className="label mb-3">📎 Route documents</p>
               <p className="text-xs text-gray-400 dark:text-gray-500 mb-3">

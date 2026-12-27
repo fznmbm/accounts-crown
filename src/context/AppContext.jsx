@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "./AuthContext";
 import { setHolidayCalendar } from "../lib/allocationCalc";
+import { tidyRunTimes } from "../lib/runTimes";
 
 export const DEFAULT_SETTINGS = {
   companyName: "",
@@ -77,6 +78,8 @@ const routeFromDb = (r) => ({
   pmDriverRate: r.pm_driver_rate ?? "",
   amPaRate: r.am_pa_rate ?? "",
   pmPaRate: r.pm_pa_rate ?? "",
+  // When and where it starts and finishes (null = not entered yet)
+  runTimes: tidyRunTimes(r.run_times),
   createdAt: r.created_at,
 });
 const routeToDb = (r, uid) => ({
@@ -119,6 +122,7 @@ const routeToDb = (r, uid) => ({
     r.amPaRate === "" || r.amPaRate == null ? null : Number(r.amPaRate),
   pm_pa_rate:
     r.pmPaRate === "" || r.pmPaRate == null ? null : Number(r.pmPaRate),
+  run_times: tidyRunTimes(r.runTimes),
   created_at: r.createdAt,
 });
 
