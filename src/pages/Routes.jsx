@@ -6,6 +6,7 @@ import Modal, { FormField, FormGrid, ModalFooter } from "../components/Modal";
 import Badge from "../components/Badge";
 import EmptyState from "../components/EmptyState";
 import RunTimes, { RunTimesFields } from "../components/RunTimes";
+import CanItJoin from "../components/CanItJoin";
 import { runTimesProblem, runTimesText, tidyRunTimes } from "../lib/runTimes";
 import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
@@ -85,6 +86,7 @@ export default function Routes() {
   const [form, setForm] = useState(EMPTY);
   const [search, setSearch] = useState("");
   const [showTimes, setShowTimes] = useState(false);
+  const [showJoin, setShowJoin] = useState(false);
   // Opens on Active; remembers the last choice on this device
   const [filter, setFilter] = useState(
     () => localStorage.getItem("routes_filter") || "active",
@@ -788,6 +790,9 @@ export default function Routes() {
             >
               🕗 Run times
             </button>
+            <button className="btn-secondary" onClick={() => setShowJoin(true)}>
+              🔗 Can it join?
+            </button>
             <button className="btn-primary" onClick={openAdd}>
               + Add route
             </button>
@@ -1034,6 +1039,7 @@ export default function Routes() {
       </div>
 
       {showTimes && <RunTimes onClose={() => setShowTimes(false)} />}
+      {showJoin && <CanItJoin onClose={() => setShowJoin(false)} />}
 
       {showModal && (
         <Modal
