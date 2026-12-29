@@ -2245,3 +2245,18 @@ notify pgrst, 'reload schema';
 select column_name, data_type from information_schema.columns
  where table_schema = 'public' and table_name = 'routes'
    and column_name = 'booked_on';
+
+   -- ============================================================
+-- 39. UPDATE 2026-12-29 — Which licence a driver is using (P3-21)
+-- For drivers with more than one licence: the days they started using this
+-- one, e.g. ["2026-09-01"]. Empty = nobody has said yet.
+-- Safe to run more than once.
+alter table public.staff_licences
+  add column if not exists used_from jsonb not null default '[]'::jsonb;
+
+notify pgrst, 'reload schema';
+
+-- Check: 1 row, used_from | jsonb
+select column_name, data_type from information_schema.columns
+ where table_schema = 'public' and table_name = 'staff_licences'
+   and column_name = 'used_from';
