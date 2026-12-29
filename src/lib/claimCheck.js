@@ -190,7 +190,31 @@ export function checkClaim({ submission: sub, attendance, routes, staff }) {
     b.reason = `${what} ${money(amt)} claimed on ${dayLabel(b.date)} — attendance has it on ${dayLabel(a.date)}`;
   });
   const tot = (o) => r2(Object.values(o).reduce((s, x) => s + x.amount, 0));
-  const claimedTotal = tot(claimed);
+  // Money in their total that isn't on any day, so no day above shows it
+  const datedTotal = tot(claimed);
+  const claimedTotal =
+    sub.invoiceAmount == null ? datedTotal : r2(sub.invoiceAmount);
+  const noDay = r2(claimedTotal - datedTotal);
+  if (Math.abs(noDay) >= 0.01) {
+    const items = (sub.routeEntries || []).flatMap((e) =>
+      [...(e.days || []), ...(e.weekendDays || [])]
+        .filter((d) => !d.date && Number(d.amount))
+        .map((d) => ({ label: e.routeName, amount: r2(d.amount) })),
+    );
+    rows.push({
+      date: "",
+      claimed: noDay,
+      recorded: 0,
+      kind: "no_date",
+      reason: items.length
+        ? `${itemsText(items, "label")} was added without a date. Add the date you worked, or remove it.`
+        : "The total doesn't match the days entered. Please check it.",
+      routes: [],
+      labels: items.map((i) => i.label),
+      claimedItems: items,
+      outside: false,
+    });
+  }
   const recordedTotal = tot(recorded);
   return {
     rows,
@@ -203,6 +227,7 @@ export function checkClaim({ submission: sub, attendance, routes, staff }) {
 
 /** Short date label, e.g. "Tue 12 Sep" */
 export const dayLabel = (date) => {
+  if (!date) return "No date given";
   const d = new Date(date);
   return `${d.toLocaleDateString("en-GB", { weekday: "short" })} ${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
 };

@@ -430,6 +430,12 @@ export default function StaffPortal() {
       coverEntries.some((c) => !c.date || !c.description?.trim() || !c.amount)
     )
       return "Please complete all cover/extra entries.";
+    // An amount without its date would be in the total but on no day
+    const half = routeEntries.find((r) =>
+      r.weekendEntries.some((e) => !e.date !== !parseFloat(e.amount)),
+    );
+    if (half)
+      return `${half.routeName}: a weekend / extra day needs both a date and an amount. Fill it in, or remove it with ✕.`;
     const wrong = notInMonth(month, year);
     if (wrong.length > 0)
       return `${wrong.map(shortDate).join(", ")} ${wrong.length === 1 ? "isn't" : "aren't"} in ${MONTHS[month]} ${year}. Remove ${wrong.length === 1 ? "it" : "them"}, or change the month you're claiming for.`;
@@ -455,10 +461,12 @@ export default function StaffPortal() {
           date,
           amount: parseFloat(amount) || 0,
         })),
-        weekendDays: r.weekendEntries.map((e) => ({
-          date: e.date,
-          amount: parseFloat(e.amount) || 0,
-        })),
+        weekendDays: r.weekendEntries
+          .filter((e) => e.date)
+          .map((e) => ({
+            date: e.date,
+            amount: parseFloat(e.amount) || 0,
+          })),
         total: routeTotal(r),
       }));
       const coverPayload = coverEntries.map((c) => ({
@@ -854,11 +862,13 @@ export default function StaffPortal() {
                     >
                       <div className="flex justify-between gap-2 text-white">
                         <span className="font-medium">
-                          {new Date(n.date).toLocaleDateString("en-GB", {
-                            weekday: "short",
-                            day: "numeric",
-                            month: "short",
-                          })}
+                          {n.date
+                            ? new Date(n.date).toLocaleDateString("en-GB", {
+                                weekday: "short",
+                                day: "numeric",
+                                month: "short",
+                              })
+                            : "No date given"}
                         </span>
                         <span className="text-gray-300">
                           You claimed{" "}

@@ -396,10 +396,17 @@ export default function InvoiceSubmissions() {
               `<div class="row"><span>${new Date(key.replace(/-/g, "/")).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })} (wknd)</span><span>${fmtA(amount)}</span></div>`,
           )
           .join("");
+        const noDateRows = (r.weekendDays || [])
+          .filter((d) => !d.date && Number(d.amount))
+          .map(
+            (d) =>
+              `<div class="row"><span>No date given</span><span>${fmtA(d.amount)}</span></div>`,
+          )
+          .join("");
         return `
       <div class="section">
         <div class="sec-hdr">Route ${i + 1}: ${r.routeName}<span class="green">${fmtA(r.total)}</span></div>
-        ${dayRows}${weekendRows}
+        ${dayRows}${weekendRows}${noDateRows}
       </div>`;
       })
       .join("");
@@ -1321,6 +1328,20 @@ export default function InvoiceSubmissions() {
                                   </div>
                                 ),
                               )}
+
+                              {(r.weekendDays || [])
+                                .filter((d) => !d.date && Number(d.amount))
+                                .map((d, n) => (
+                                  <div
+                                    key={`nodate_${n}`}
+                                    className="flex justify-between text-xs font-semibold text-amber-600 dark:text-amber-400"
+                                  >
+                                    <span>⚠ No date given</span>
+                                    <span className="font-mono">
+                                      {fmt(d.amount)}
+                                    </span>
+                                  </div>
+                                ))}
 
                               {/* ── Day count + anomaly summary ── */}
                               <div className="pt-2 mt-1 border-t border-gray-100 dark:border-gray-700 flex items-center justify-between text-xs text-gray-400 dark:text-gray-500">
