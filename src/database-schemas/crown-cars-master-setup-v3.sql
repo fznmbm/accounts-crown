@@ -1943,9 +1943,17 @@ order by table_name, column_name;
 alter table public.routes add column if not exists first_run_day date;
 alter table public.routes add column if not exists last_run_day date;
 
-update public.routes
-   set first_run_day = booked_on
- where first_run_day is null and booked_on is not null;
+do $$
+begin
+  -- Only while booked_on is still the old date column (see 41)
+  if (select data_type from information_schema.columns
+       where table_schema = 'public' and table_name = 'routes'
+         and column_name = 'booked_on') = 'date' then
+    update public.routes
+       set first_run_day = booked_on
+     where first_run_day is null and booked_on is not null;
+  end if;
+end $$;
 
 -- Check: routes with any of these dates set
 select number, name, booked_on, first_run_day, last_run_day
@@ -2308,3 +2316,31 @@ select table_name, column_name from information_schema.columns
    and ((table_name = 'attendance' and column_name = 'half_day')
      or (table_name = 'booking_records' and column_name = 'records'))
  order by 1;
+
+ -- ============================================================
+-- 41. UPDATE 2026-12-30 — Fix "Booked on" (38 found an old column)
+-- booked_on already existed as a plain date, holding the old "Booked on"
+-- that became First run day in 32. So the time was dropped on save, and old
+-- first run days showed as booking dates. Makes it text, and empties the
+-- ones that are just the first run day. Only acts once: safe to run again.
+do $$
+begin
+  if (select data_type from information_schema.columns
+       where table_schema = 'public' and table_name = 'routes'
+         and column_name = 'booked_on') = 'date' then
+    update public.routes set booked_on = null
+     where booked_on = first_run_day;
+    alter table public.routes
+      alter column booked_on type text using booked_on::text;
+  end if;
+end $$;
+
+notify pgrst, 'reload schema';
+
+-- Check: every route that still has a booked date. column_type must be text
+select r.number, r.name, r.booked_on, r.first_run_day, c.data_type as column_type
+  from information_schema.columns c
+  left join public.routes r on r.booked_on is not null
+ where c.table_schema = 'public' and c.table_name = 'routes'
+   and c.column_name = 'booked_on'
+ order by r.number;
