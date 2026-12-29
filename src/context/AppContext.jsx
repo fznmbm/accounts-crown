@@ -423,6 +423,8 @@ const attendanceFromDb = (a) => ({
   payRates: a.pay_rates || null,
   // Weekday band set by hand for this day: a band id, "none" or ""
   rateBand: a.rate_band || "",
+  // A half day: "am" or "pm", or "" when nobody has said
+  halfDay: a.half_day || "",
   amDriverId: a.am_driver_id,
   amDriverName: a.am_driver_name,
   pmDriverId: a.pm_driver_id,
@@ -461,6 +463,7 @@ const attendanceToDb = (a, uid) => ({
   is_split_run: a.isSplitRun || false,
   pay_rates: a.payRates && Object.keys(a.payRates).length ? a.payRates : null,
   rate_band: a.rateBand || null,
+  half_day: a.status === "half_day" ? a.halfDay || null : null,
   am_driver_id: a.amDriverId || null,
   am_driver_name: a.amDriverName || null,
   pm_driver_id: a.pmDriverId || null,

@@ -8,6 +8,7 @@ import { useNotes, useNoteContext } from "../context/NotesContext";
 import PageHeader from "../components/PageHeader";
 import { MONTHS, YEARS, fmt, uid, clientLabelOf } from "../lib/utils";
 import { getMonthClose, getOpenMonths } from "../lib/monthClose";
+import { saveBookings } from "../lib/savedBookings";
 import { scopeLabel, pk } from "../lib/notes";
 
 // One screen per month: the 7 steps, what's left to sort out, the notes to
@@ -71,11 +72,13 @@ export default function MonthClose() {
     monthCloses = [],
     settings = {},
     billingRecipients = [],
+    pupils = [],
+    staffLicences = [],
     setNotes,
     setMonthCloses,
   } = app;
   const { editNote, openNote } = useNotes();
-  const { user } = useAuth();
+  const { user, effectiveUserId } = useAuth();
   const [closeForm, setCloseForm] = useState(null); // { mode, reason }
   const [saving, setSaving] = useState(false);
 
@@ -223,6 +226,27 @@ export default function MonthClose() {
     if (ok === false) return;
     toast.success(closing ? `🔒 ${mc.label} closed.` : `${mc.label} reopened.`);
     setCloseForm(null);
+    // Keep the month's booking records as they are today (addresses and
+    // vehicles can change later)
+    if (closing) {
+      const kept = await saveBookings(
+        effectiveUserId,
+        period.month,
+        period.year,
+        {
+          attendance,
+          routes,
+          children: pupils,
+          staff,
+          staffLicences,
+          billingRecipients,
+        },
+      );
+      if (!kept)
+        toast.warning(
+          "The month is closed, but its booking records weren't saved. Save them on the Booking records page.",
+        );
+    }
   };
   const info = mc.exceptions.filter((e) => e.severity !== "todo");
   const listed = showInfo ? [...todo, ...info] : todo;

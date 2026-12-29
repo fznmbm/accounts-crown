@@ -7,6 +7,7 @@ import EmptyState from "../components/EmptyState";
 import DayCell from "../components/DayCell";
 import AttendanceDay from "../components/AttendanceDay";
 import AttendanceRoute from "../components/AttendanceRoute";
+import { Choices } from "../components/PoolFields";
 import { isMonthClosed } from "../lib/monthClose";
 import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
@@ -1191,6 +1192,7 @@ export default function Attendance() {
       noRunReason: existing?.noRunReason || "",
       notes: existing?.notes || "",
       rateBand: existing?.rateBand || "",
+      halfDay: existing?.halfDay || "",
       _routePupils: routePupils,
       _isNew: !existing,
       _route: route,
@@ -1294,6 +1296,7 @@ export default function Attendance() {
       ),
       notes: form.notes,
       rateBand: form.status === "no_run" ? "" : form.rateBand || "",
+      halfDay: form.status === "half_day" ? form.halfDay || "" : "",
       createdAt: Date.now(),
     };
     const key = `${record.date}_${record.routeId}`;
@@ -3796,6 +3799,18 @@ export default function Attendance() {
                 ))}
               </div>
             </FormField>
+
+            {form.status === "half_day" && (
+              <Choices
+                label="Which run was it?"
+                options={[
+                  { value: "am", label: "AM" },
+                  { value: "pm", label: "PM" },
+                ]}
+                value={form.halfDay}
+                onChange={(halfDay) => setForm((p) => ({ ...p, halfDay }))}
+              />
+            )}
 
             {/* No run reason */}
             {form.status === "no_run" && (

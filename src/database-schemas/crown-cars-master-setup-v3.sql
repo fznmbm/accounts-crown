@@ -2260,3 +2260,51 @@ notify pgrst, 'reload schema';
 select column_name, data_type from information_schema.columns
  where table_schema = 'public' and table_name = 'staff_licences'
    and column_name = 'used_from';
+
+   -- ============================================================
+-- 40. UPDATE 2026-12-29 — Booking records (P3-21)
+-- Safe to run more than once.
+
+-- A half day: was it the morning or the afternoon run? 'am' | 'pm'
+alter table public.attendance add column if not exists half_day text;
+
+-- A copy of each month's booking records, kept when the month is closed, so
+-- a later change of address or vehicle doesn't rewrite old journeys.
+create table if not exists public.booking_records (
+  id          text primary key default gen_random_uuid()::text,
+  user_id     uuid not null,
+  month       int  not null check (month between 0 and 11),
+  year        int  not null check (year between 2020 and 2100),
+  records     jsonb not null default '[]'::jsonb,
+  updated_at  timestamptz not null default now(),
+  created_by  uuid default auth.uid(),
+  updated_by  uuid
+);
+
+create unique index if not exists booking_records_user_period_uidx
+  on public.booking_records (user_id, year, month);
+
+alter table public.booking_records enable row level security;
+drop policy if exists data_access on public.booking_records;
+create policy data_access on public.booking_records
+  for all to authenticated
+  using ((user_id = auth.uid()) or is_workspace_member(user_id))
+  with check ((user_id = auth.uid()) or is_workspace_member(user_id));
+
+drop trigger if exists trg_stamp_row on public.booking_records;
+create trigger trg_stamp_row
+  before insert or update on public.booking_records
+  for each row execute function public.stamp_row();
+
+-- Children's names and addresses: signed-in office users only
+revoke all on public.booking_records from anon;
+grant select, insert, update, delete on public.booking_records to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- Check: 2 rows, attendance half_day and booking_records records
+select table_name, column_name from information_schema.columns
+ where table_schema = 'public'
+   and ((table_name = 'attendance' and column_name = 'half_day')
+     or (table_name = 'booking_records' and column_name = 'records'))
+ order by 1;

@@ -27,6 +27,7 @@ const NAV = [
   { to: "/payments", label: "Staff Payments" },
   { to: "/staff-ledger", label: "Staff Ledger" },
   { to: "/compliance", label: "Compliance" },
+  { to: "/booking-records", label: "Booking records" },
   { to: "/staff-pool", label: "Staff pool" },
   { to: "/applications", label: "Applications" },
   { to: "/invoice-submissions", label: "Invoice Submissions" },
