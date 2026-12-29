@@ -80,6 +80,8 @@ const routeFromDb = (r) => ({
   pmPaRate: r.pm_pa_rate ?? "",
   // When and where it starts and finishes (null = not entered yet)
   runTimes: tidyRunTimes(r.run_times),
+  // When the council booked it: "2026-08-20" or "2026-08-20T14:35"
+  bookedOn: r.booked_on || "",
   createdAt: r.created_at,
 });
 const routeToDb = (r, uid) => ({
@@ -123,6 +125,7 @@ const routeToDb = (r, uid) => ({
   pm_pa_rate:
     r.pmPaRate === "" || r.pmPaRate == null ? null : Number(r.pmPaRate),
   run_times: tidyRunTimes(r.runTimes),
+  booked_on: r.bookedOn || null,
   created_at: r.createdAt,
 });
 

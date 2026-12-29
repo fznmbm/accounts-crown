@@ -2056,3 +2056,78 @@ alter table public.routes add column if not exists run_times jsonb;
 select column_name, data_type from information_schema.columns
  where table_schema = 'public' and table_name = 'routes'
    and column_name = 'run_times';
+
+   -- ============================================================
+-- 37. UPDATE 2026-12-29 — A claim's total must equal its days (C-53)
+-- Stops a staff claim being saved, by the portal, the app or by hand in the
+-- database, when its total isn't the sum of its days or an amount has no
+-- date. Claims already saved can still be approved, sent back or rejected.
+-- Safe to run more than once.
+create or replace function public.check_claim_total()
+returns trigger language plpgsql set search_path = public as $$
+declare
+  v_days numeric;
+  v_undated int;
+begin
+  -- Recorded by the office: a total only, with no days listed
+  if new.status = 'office_recorded' or new.invoice_amount is null then
+    return new;
+  end if;
+  if tg_op = 'UPDATE' then
+    -- Only when the money or the days change, or a sent-back claim returns
+    if not (old.status = 'recalled' and new.status = 'submitted')
+       and new.route_entries is not distinct from old.route_entries
+       and new.cover_entries is not distinct from old.cover_entries
+       and new.invoice_amount is not distinct from old.invoice_amount then
+      return new;
+    end if;
+  elsif exists (select 1 from staff_invoice_submissions where id = new.id) then
+    -- The app saving a claim that's already there: checked as an update
+    return new;
+  end if;
+
+  select coalesce(sum(amount), 0),
+         count(*) filter (where amount <> 0 and coalesce(day, '') = '')
+    into v_days, v_undated
+  from (
+    select d->>'date' as day,
+           coalesce(nullif(d->>'amount', '')::numeric, 0) as amount
+      from jsonb_array_elements(coalesce(new.route_entries, '[]'::jsonb)) r,
+           jsonb_array_elements(coalesce(r->'days', '[]'::jsonb)
+                             || coalesce(r->'weekendDays', '[]'::jsonb)) d
+    union all
+    select c->>'date', coalesce(nullif(c->>'amount', '')::numeric, 0)
+      from jsonb_array_elements(coalesce(new.cover_entries, '[]'::jsonb)) c
+  ) x;
+
+  if v_undated > 0 then
+    raise exception 'An amount has no date. Add the date worked, or remove it.';
+  end if;
+  if abs(v_days - new.invoice_amount) >= 0.01 then
+    raise exception 'The total (£%) does not match the days entered (£%).',
+      round(new.invoice_amount, 2), round(v_days, 2);
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists trg_check_claim_total on public.staff_invoice_submissions;
+create trigger trg_check_claim_total
+  before insert or update on public.staff_invoice_submissions
+  for each row execute function public.check_claim_total();
+
+-- Check: 1 row
+select tgname from pg_trigger where tgname = 'trg_check_claim_total';
+
+-- ============================================================
+-- 38. UPDATE 2026-12-29 — When each route was booked (P3-21)
+-- The date, and the time if known, the council gave us the route. Licensing
+-- booking records ask for it. Not the first run day. Empty = not entered yet.
+-- Safe to run more than once.
+alter table public.routes add column if not exists booked_on text;
+
+notify pgrst, 'reload schema';
+
+-- Check: 1 row, booked_on | text
+select column_name, data_type from information_schema.columns
+ where table_schema = 'public' and table_name = 'routes'
+   and column_name = 'booked_on';

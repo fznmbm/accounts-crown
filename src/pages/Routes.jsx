@@ -43,6 +43,7 @@ const EMPTY = {
   operationalDays: [1, 2, 3, 4, 5],
   clientId: "",
 
+  bookedOn: "",
   firstRunDay: "",
   lastRunDay: "",
   splitFromId: "",
@@ -439,6 +440,14 @@ export default function Routes() {
       form.lastRunDay < form.firstRunDay
     ) {
       toast.error("The last run day is before the first run day.");
+      return;
+    }
+    if (
+      form.bookedOn &&
+      form.firstRunDay &&
+      form.bookedOn.slice(0, 10) > form.firstRunDay
+    ) {
+      toast.error("The booked date is after the first run day.");
       return;
     }
     if (!form.primaryDriverId) {
@@ -1254,6 +1263,43 @@ export default function Routes() {
                   value={form.lastRunDay || ""}
                   min={form.firstRunDay || undefined}
                   onChange={f("lastRunDay")}
+                />
+              </FormField>
+              <FormField
+                label="Booked on"
+                hint="The day the council gave you this route, e.g. the date on their email. For licensing records."
+              >
+                <input
+                  className="input"
+                  type="date"
+                  value={(form.bookedOn || "").slice(0, 10)}
+                  max={form.firstRunDay || undefined}
+                  onChange={(e) => {
+                    const day = e.target.value;
+                    setForm((p) => ({
+                      ...p,
+                      bookedOn: day && day + (p.bookedOn || "").slice(10),
+                    }));
+                  }}
+                />
+              </FormField>
+              <FormField
+                label="Time booked"
+                hint="The time on the email. Leave empty if you don't know it."
+              >
+                <input
+                  className="input"
+                  type="time"
+                  value={(form.bookedOn || "").slice(11, 16)}
+                  disabled={!form.bookedOn}
+                  onChange={(e) => {
+                    const time = e.target.value;
+                    setForm((p) => ({
+                      ...p,
+                      bookedOn:
+                        p.bookedOn.slice(0, 10) + (time ? `T${time}` : ""),
+                    }));
+                  }}
                 />
               </FormField>
             </FormGrid>
