@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useApp } from "../context/AppContext";
@@ -15,6 +15,8 @@ import {
   bookingCsv,
   bookingRecords,
   councilsOf,
+  headingsOf,
+  inOrder,
   isCouncil,
   missingFrom,
   ukDay,
@@ -56,6 +58,7 @@ export default function BookingRecords() {
   });
   const [council, setCouncil] = useState("");
   const [driver, setDriver] = useState("");
+  const [order, setOrder] = useState("date");
   const [names, setNames] = useState(false);
   const [takenBy, setTakenBy] = useState(settings.bookingsTakenBy || "");
   const [shown, setShown] = useState(PAGE);
@@ -115,9 +118,11 @@ export default function BookingRecords() {
     [all],
   );
   const forDriver = driver ? all.filter((r) => r.driver === driver) : all;
-  const records = council
-    ? forDriver.filter((r) => isCouncil(r, council))
-    : forDriver;
+  const records = inOrder(
+    council ? forDriver.filter((r) => isCouncil(r, council)) : forDriver,
+    order,
+  );
+  const headings = headingsOf(records, order);
   // Could belong to this council, but we can't tell whose licence was used
   const unknown = council ? forDriver.filter((r) => !r.council) : [];
   const missing = missingFrom([...records, ...unknown]);
@@ -174,6 +179,7 @@ export default function BookingRecords() {
             to,
             names,
             takenBy: by,
+            order,
             fileName: `${name}.pdf`,
           }),
         );
@@ -416,9 +422,18 @@ export default function BookingRecords() {
               <h2 className="section-title">
                 {countOf(records.length, "journey")}
               </h2>
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                {ukDay(from)} to {ukDay(to)}
-              </p>
+              <label className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+                <span className="whitespace-nowrap">Order by</span>
+                <select
+                  className="input !w-auto"
+                  value={order}
+                  onChange={change(setOrder)}
+                >
+                  <option value="date">Date and time</option>
+                  <option value="driver">Driver</option>
+                  <option value="route">Route</option>
+                </select>
+              </label>
             </div>
 
             {/* Computer: a table */}
@@ -438,38 +453,51 @@ export default function BookingRecords() {
                 </thead>
                 <tbody>
                   {records.slice(0, shown).map((r) => (
-                    <tr key={r.key} className="tr align-top">
-                      <td className="td whitespace-nowrap">
-                        {ukDay(r.date)}
-                        <Small>{when(r)}</Small>
-                      </td>
-                      <td className="td whitespace-nowrap">
-                        {r.route}
-                        <Small>{r.hirer || <None />}</Small>
-                      </td>
-                      <td className="td min-w-[12rem]">
-                        {r.from || <None />}
-                        {names && r.passengers.length > 0 && (
-                          <Small>{r.passengers.join(", ")}</Small>
-                        )}
-                      </td>
-                      <td className="td min-w-[12rem]">{r.to || <None />}</td>
-                      <td className="td">
-                        {r.driver || <None />}
-                        <Small>{r.driverLicence || <None />}</Small>
-                      </td>
-                      <td className="td whitespace-nowrap">
-                        {r.vehicle || <None />}
-                        <Small>{r.vehicleLicence || <None />}</Small>
-                      </td>
-                      <td className="td whitespace-nowrap">
-                        {ukDay(r.bookedOn) || <None />}
-                        <Small>{r.bookedOn.slice(11, 16)}</Small>
-                      </td>
-                      <td className="td-r">
-                        {r.fare ? fmt(r.fare) : <None />}
-                      </td>
-                    </tr>
+                    <Fragment key={r.key}>
+                      {headings[r.key] && (
+                        <tr className="thead-row">
+                          <th
+                            colSpan={8}
+                            scope="colgroup"
+                            className="px-3 sm:px-4 py-3 text-left section-title"
+                          >
+                            {headings[r.key]}
+                          </th>
+                        </tr>
+                      )}
+                      <tr className="tr align-top">
+                        <td className="td whitespace-nowrap">
+                          {ukDay(r.date)}
+                          <Small>{when(r)}</Small>
+                        </td>
+                        <td className="td whitespace-nowrap">
+                          {r.route}
+                          <Small>{r.hirer || <None />}</Small>
+                        </td>
+                        <td className="td min-w-[12rem]">
+                          {r.from || <None />}
+                          {names && r.passengers.length > 0 && (
+                            <Small>{r.passengers.join(", ")}</Small>
+                          )}
+                        </td>
+                        <td className="td min-w-[12rem]">{r.to || <None />}</td>
+                        <td className="td">
+                          {r.driver || <None />}
+                          <Small>{r.driverLicence || <None />}</Small>
+                        </td>
+                        <td className="td whitespace-nowrap">
+                          {r.vehicle || <None />}
+                          <Small>{r.vehicleLicence || <None />}</Small>
+                        </td>
+                        <td className="td whitespace-nowrap">
+                          {ukDay(r.bookedOn) || <None />}
+                          <Small>{r.bookedOn.slice(11, 16)}</Small>
+                        </td>
+                        <td className="td-r">
+                          {r.fare ? fmt(r.fare) : <None />}
+                        </td>
+                      </tr>
+                    </Fragment>
                   ))}
                 </tbody>
               </table>
@@ -479,6 +507,9 @@ export default function BookingRecords() {
             <ul className="lg:hidden divide-y divide-gray-100 dark:divide-gray-700">
               {records.slice(0, shown).map((r) => (
                 <li key={r.key} className="p-4 space-y-1 text-sm">
+                  {headings[r.key] && (
+                    <h3 className="section-title pb-2">{headings[r.key]}</h3>
+                  )}
                   <div className="flex justify-between gap-3 font-medium text-gray-900 dark:text-gray-100">
                     <span>
                       {ukDay(r.date)} {when(r)}

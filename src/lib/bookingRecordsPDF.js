@@ -1,7 +1,7 @@
 // The booking records as a PDF, landscape A4, for a licensing officer.
 
 import jsPDF from "jspdf";
-import { ukDay } from "./bookingRecords";
+import { headingsOf, ukDay } from "./bookingRecords";
 
 const LEFT = 10;
 const RIGHT = 287;
@@ -20,7 +20,7 @@ const COLUMNS = [
 
 export function bookingRecordsFile(
   records,
-  { settings = {}, council, from, to, names, takenBy, fileName },
+  { settings = {}, council, from, to, names, takenBy, order, fileName },
 ) {
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
   const company = settings.companyName || "";
@@ -64,6 +64,16 @@ export function bookingRecordsFile(
   y = 22.5 + lines.length * 4.2 + 1;
   titles();
 
+  // One heading for each driver or route, repeated on the next page
+  const headings = headingsOf(records, order);
+  let heading = "";
+  const writeHeading = (text) => {
+    doc.setFont("helvetica", "bold").setFontSize(9.5).setTextColor(20);
+    doc.text(text, LEFT + 1.5, y + 6);
+    y += 8.5;
+    doc.setDrawColor(150).line(LEFT, y, RIGHT, y);
+  };
+
   records.forEach((r) => {
     const cells = [
       [ukDay(r.bookedOn), r.bookedOn.slice(11, 16)],
@@ -93,12 +103,18 @@ export function bookingRecordsFile(
         .flatMap((t) => doc.splitTextToSize(t, COLUMNS[i].w - 3)),
     );
     const height = Math.max(...wrapped.map((w) => w.length), 1) * 3.4 + 3;
-    if (y + height > BOTTOM) {
+    const starts = headings[r.key];
+    if (y + height + (starts ? 8.5 : 0) > BOTTOM) {
       doc.addPage();
       y = 10;
       titles();
-      doc.setFont("helvetica", "normal").setFontSize(8).setTextColor(30);
+      if (heading && !starts) writeHeading(`${heading} (continued)`);
     }
+    if (starts) {
+      heading = starts;
+      writeHeading(heading);
+    }
+    doc.setFont("helvetica", "normal").setFontSize(8).setTextColor(30);
     let x = LEFT;
     wrapped.forEach((w, i) => {
       const c = COLUMNS[i];

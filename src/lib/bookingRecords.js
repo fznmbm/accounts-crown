@@ -250,6 +250,48 @@ export function withSaved(records, saved) {
   });
 }
 
+const GROUP = {
+  driver: (r) => r.driver,
+  route: (r) => r.route,
+};
+
+/**
+ * Records by "date", "driver" or "route", oldest first within each. Expects
+ * them in date order, as bookingRecords gives them. No name goes last.
+ */
+export function inOrder(records, order) {
+  const by = GROUP[order];
+  if (!by) return records;
+  return [...records].sort(
+    (a, b) =>
+      !by(a) - !by(b) ||
+      by(a).localeCompare(by(b), undefined, { numeric: true }),
+  );
+}
+
+/** Headings for records in that order, by the key of each one's first record */
+export function headingsOf(records, order) {
+  const by = GROUP[order];
+  if (!by) return {};
+  const groups = new Map();
+  records.forEach((r) => groups.set(by(r), [...(groups.get(by(r)) || []), r]));
+  return Object.fromEntries(
+    [...groups].map(([name, list]) => [
+      list[0].key,
+      [
+        order === "route" ? `Route ${name}` : name || "No driver",
+        order === "driver" &&
+          uniq(list.map((r) => r.driverLicence))
+            .map((n) => `licence ${n}`)
+            .join(", "),
+        `${list.length} ${list.length === 1 ? "journey" : "journeys"}`,
+      ]
+        .filter(Boolean)
+        .join(", "),
+    ]),
+  );
+}
+
 /** The councils our drivers are licensed with */
 export const councilsOf = (staffLicences) =>
   uniq(staffLicences.map((l) => l.authority))
