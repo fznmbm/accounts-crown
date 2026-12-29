@@ -8,6 +8,8 @@ import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
 import { uid, fmtD } from "../lib/utils";
 import DocumentUploader from "../components/DocumentUploader";
+import LicenceInUse from "../components/LicenceInUse";
+import { licenceOn } from "../lib/licenceInUse";
 
 // ── Expiry helpers ────────────────────────────────────────────────────────────
 function getExpiryStatus(dateStr) {
@@ -220,6 +222,7 @@ export default function Compliance() {
       id: licEditing?.id || uid(),
       staffId: effectiveSelected,
       ...licForm,
+      usedFrom: licEditing?.usedFrom || [],
       createdAt: licEditing?.createdAt || Date.now(),
     };
     const saved = await setStaffLicences(
@@ -596,6 +599,14 @@ export default function Compliance() {
                   tab === "licences"
                     ? staffLicences.filter((l) => l.staffId === s.id).length
                     : staffTraining.filter((t) => t.staffId === s.id).length;
+                // More than one licence and nobody has said which they use
+                const pickLicence =
+                  tab === "licences" &&
+                  count > 1 &&
+                  !licenceOn(
+                    staffLicences.filter((l) => l.staffId === s.id),
+                    new Date().toLocaleDateString("en-CA"),
+                  );
                 const isSelected = s.id === effectiveSelected;
                 return (
                   <button
@@ -615,6 +626,9 @@ export default function Compliance() {
                         {count !== 1 ? "s" : ""}
                       </p>
                     </div>
+                    {pickLicence && (
+                      <span className="chip-amber flex-shrink-0">Choose</span>
+                    )}
                   </button>
                 );
               })}
@@ -673,6 +687,11 @@ export default function Compliance() {
                 />
               ) : (
                 <div className="space-y-4">
+                  <LicenceInUse
+                    key={effectiveSelected}
+                    person={selectedStaff}
+                    licences={selectedLicences}
+                  />
                   {selectedLicences.map((l) => (
                     <div key={l.id} className="card p-4 sm:p-5 space-y-4">
                       <div className="flex items-center justify-between">

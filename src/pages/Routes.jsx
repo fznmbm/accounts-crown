@@ -1199,6 +1199,45 @@ export default function Routes() {
               </FormField>
             )}
             <FormGrid cols={2}>
+              <FormField
+                label="Booked on"
+                hint="The day the council gave you this route, e.g. the date on their email. For licensing records."
+              >
+                <input
+                  className="input"
+                  type="date"
+                  value={(form.bookedOn || "").slice(0, 10)}
+                  max={form.firstRunDay || undefined}
+                  onChange={(e) => {
+                    const day = e.target.value;
+                    setForm((p) => ({
+                      ...p,
+                      bookedOn: day && day + (p.bookedOn || "").slice(10),
+                    }));
+                  }}
+                />
+              </FormField>
+              <FormField
+                label="Time booked"
+                hint="The time on the email. Leave empty if you don't know it."
+              >
+                <input
+                  className="input"
+                  type="time"
+                  value={(form.bookedOn || "").slice(11, 16)}
+                  disabled={!form.bookedOn}
+                  onChange={(e) => {
+                    const time = e.target.value;
+                    setForm((p) => ({
+                      ...p,
+                      bookedOn:
+                        p.bookedOn.slice(0, 10) + (time ? `T${time}` : ""),
+                    }));
+                  }}
+                />
+              </FormField>
+            </FormGrid>
+            <FormGrid cols={2}>
               <FormField label="PO number">
                 {editing ? (
                   // One way to change a PO: PO history (keeps the log right)
@@ -1263,43 +1302,6 @@ export default function Routes() {
                   value={form.lastRunDay || ""}
                   min={form.firstRunDay || undefined}
                   onChange={f("lastRunDay")}
-                />
-              </FormField>
-              <FormField
-                label="Booked on"
-                hint="The day the council gave you this route, e.g. the date on their email. For licensing records."
-              >
-                <input
-                  className="input"
-                  type="date"
-                  value={(form.bookedOn || "").slice(0, 10)}
-                  max={form.firstRunDay || undefined}
-                  onChange={(e) => {
-                    const day = e.target.value;
-                    setForm((p) => ({
-                      ...p,
-                      bookedOn: day && day + (p.bookedOn || "").slice(10),
-                    }));
-                  }}
-                />
-              </FormField>
-              <FormField
-                label="Time booked"
-                hint="The time on the email. Leave empty if you don't know it."
-              >
-                <input
-                  className="input"
-                  type="time"
-                  value={(form.bookedOn || "").slice(11, 16)}
-                  disabled={!form.bookedOn}
-                  onChange={(e) => {
-                    const time = e.target.value;
-                    setForm((p) => ({
-                      ...p,
-                      bookedOn:
-                        p.bookedOn.slice(0, 10) + (time ? `T${time}` : ""),
-                    }));
-                  }}
                 />
               </FormField>
             </FormGrid>

@@ -570,6 +570,8 @@ const staffLicenceFromDb = (l) => ({
   vehicleLicenceExpiry: l.vehicle_licence_expiry,
   insuranceExpiry: l.insurance_expiry,
   motExpiry: l.mot_expiry,
+  // The days they started using this one, for drivers with several
+  usedFrom: l.used_from || [],
   documents: l.documents || [],
   notes: l.notes,
   createdAt: l.created_at,
@@ -590,6 +592,7 @@ const staffLicenceToDb = (l, uid) => ({
   vehicle_licence_expiry: l.vehicleLicenceExpiry || null,
   insurance_expiry: l.insuranceExpiry || null,
   mot_expiry: l.motExpiry || null,
+  used_from: l.usedFrom || [],
   documents: l.documents || [],
   notes: l.notes,
   created_at: l.createdAt,
