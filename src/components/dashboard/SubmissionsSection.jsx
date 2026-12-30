@@ -1,19 +1,26 @@
 import { Link } from "react-router-dom";
-import { fmt, MONTHS_SHORT } from "../../lib/utils";
+import { fmt, isBeforeBooks, MONTHS_SHORT } from "../../lib/utils";
+
+// Months before the books start aren't reviewed here. Oldest month first
+const toReview = ({ submissions, settings }) =>
+  submissions
+    .filter(
+      (s) =>
+        s.status === "submitted" && !isBeforeBooks(settings, s.month, s.year),
+    )
+    .sort((a, b) => a.year * 12 + a.month - (b.year * 12 + b.month));
 
 /** One line for the "hidden but urgent" strip, or null */
-export function urgent({ submissions }) {
-  const n = submissions.filter((s) => s.status === "submitted").length;
+export function urgent(ctx) {
+  const n = toReview(ctx).length;
   return n ? `${n} staff invoice${n === 1 ? "" : "s"} to review` : null;
 }
 
 export default function SubmissionsSection({ ctx }) {
-  const { submissions } = ctx;
-
   return (
     <>
       {(() => {
-        const pending = submissions.filter((s) => s.status === "submitted");
+        const pending = toReview(ctx);
         if (pending.length === 0) return null;
         const total = pending.reduce((s, x) => s + (x.invoiceAmount || 0), 0);
         return (

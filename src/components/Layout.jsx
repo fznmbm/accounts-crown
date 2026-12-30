@@ -8,7 +8,7 @@ import { useApp } from "../context/AppContext";
 import { useNotes } from "../context/NotesContext";
 import { getExpectedSubmissions } from "../lib/monthStatus";
 import { dueReminders } from "../lib/notes";
-import { currentMonth, currentYear, MONTHS } from "../lib/utils";
+import { currentMonth, currentYear, isBeforeBooks, MONTHS } from "../lib/utils";
 import MainMenu, { menuLinkClass } from "./MainMenu";
 
 function SunIcon() {
@@ -162,7 +162,10 @@ export default function Layout() {
     (p) => p.status === "new" || p.newDetails,
   ).length;
   const pendingSubmissions =
-    submissions?.filter((s) => s.status === "submitted").length || 0;
+    submissions?.filter(
+      (s) =>
+        s.status === "submitted" && !isBeforeBooks(settings, s.month, s.year),
+    ).length || 0;
   const logoUrl = settings?.logoUrl || CONFIG.logoUrl;
   // Notes whose "remind me on" date has come
   const notesDue = dueReminders(notes || []).length;

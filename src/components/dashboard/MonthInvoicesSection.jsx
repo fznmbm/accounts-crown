@@ -4,7 +4,10 @@ import { fmt, MONTHS_SHORT, cleanNum } from "../../lib/utils";
 
 export default function MonthInvoicesSection({ ctx }) {
   const { invoices, month, year, divider } = ctx;
-  const mi = invoices.filter((x) => x.month === month && x.year === year);
+  // Still to be paid first
+  const mi = invoices
+    .filter((x) => x.month === month && x.year === year)
+    .sort((a, b) => (a.status === "paid") - (b.status === "paid"));
   return (
     <>
       <div className="card p-5">
@@ -13,6 +16,7 @@ export default function MonthInvoicesSection({ ctx }) {
         >
           <h3 className="section-title">
             Invoices — {MONTHS_SHORT[month]} {year}
+            <span className="muted font-normal ml-2">{mi.length}</span>
           </h3>
           <Link
             to="/invoices"
@@ -26,8 +30,8 @@ export default function MonthInvoicesSection({ ctx }) {
             No invoices this month
           </p>
         ) : (
-          <div className="divide-y divide-gray-100 dark:divide-gray-700">
-            {mi.slice(0, 5).map((inv) => (
+          <div className="divide-y divide-gray-100 dark:divide-gray-700 overflow-y-auto max-h-80 pr-2">
+            {mi.map((inv) => (
               <div
                 key={inv.id}
                 className="flex items-center justify-between py-3"

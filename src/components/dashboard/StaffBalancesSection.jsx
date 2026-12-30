@@ -8,14 +8,56 @@ import {
 
 export default function StaffBalancesSection({ ctx }) {
   const { staff, allocations, payments, staffCharges = [], divider } = ctx;
+  // Deductions due up to this month count, as in the Staff Ledger, so both
+  // screens show the same balance
+  const nowKey = currentYear() * 12 + currentMonth();
+  const rows = staff
+    .map((s) => {
+      const earned = allocations.reduce(
+        (sum, a) => sum + getAllocAmountForStaff(a, s.id),
+        0,
+      );
+      const paid = payments
+        .filter((p) => p.staffId === s.id)
+        .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+      const deducted = staffCharges
+        .filter(
+          (c) =>
+            c.staffId === s.id &&
+            !c.isExternal &&
+            c.status !== "waived" &&
+            c.deductYear * 12 + c.deductMonth <= nowKey,
+        )
+        .reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
+      return { s, earned, paid, deducted, balance: earned - paid - deducted };
+    })
+    // Nothing earned, paid or deducted yet: nothing to show
+    .filter((r) => r.earned || r.paid || r.deducted)
+    // Anyone owed or overpaid first, biggest first
+    .sort(
+      (a, b) =>
+        Math.round(Math.abs(b.balance) * 100) -
+          Math.round(Math.abs(a.balance) * 100) ||
+        a.s.name.localeCompare(b.s.name),
+    );
+  const unsettled = rows.filter((r) => Math.abs(r.balance) > 0.01).length;
 
   return (
     <>
-      <div className="card p-5 flex flex-col max-h-72">
+      <div className="card p-5">
         <div
           className={`flex items-center justify-between mb-4 pb-3 ${divider}`}
         >
-          <h3 className="section-title">Staff balances</h3>
+          <h3 className="section-title">
+            Staff balances
+            {rows.length > 0 && (
+              <span className="muted font-normal ml-2">
+                {unsettled
+                  ? `${unsettled} not settled`
+                  : `All ${rows.length} settled`}
+              </span>
+            )}
+          </h3>
           <Link
             to="/staff-ledger"
             className="text-xs text-blue-600 dark:text-blue-400 hover:underline"
@@ -23,33 +65,13 @@ export default function StaffBalancesSection({ ctx }) {
             Full ledger
           </Link>
         </div>
-        {staff.length === 0 ? (
+        {rows.length === 0 ? (
           <p className="text-sm text-gray-400 dark:text-gray-500 text-center py-6">
-            No staff added yet
+            Nothing earned or paid yet
           </p>
         ) : (
-          <div className="divide-y divide-gray-100 dark:divide-gray-700 overflow-y-auto flex-1">
-            {staff.map((s) => {
-              const earned = allocations.reduce(
-                (sum, a) => sum + getAllocAmountForStaff(a, s.id),
-                0,
-              );
-              const paid = payments
-                .filter((p) => p.staffId === s.id)
-                .reduce((sum, p) => sum + p.amount, 0);
-              // Deductions due up to this month count, as in the Staff
-              // Ledger, so both screens show the same balance
-              const nowKey = currentYear() * 12 + currentMonth();
-              const deducted = staffCharges
-                .filter(
-                  (c) =>
-                    c.staffId === s.id &&
-                    !c.isExternal &&
-                    c.status !== "waived" &&
-                    c.deductYear * 12 + c.deductMonth <= nowKey,
-                )
-                .reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
-              const balance = earned - paid - deducted;
+          <div className="divide-y divide-gray-100 dark:divide-gray-700 overflow-y-auto max-h-80 pr-2">
+            {rows.map(({ s, earned, paid, deducted, balance }) => {
               const paidText = `${fmt(paid)} paid${deducted ? ` + ${fmt(deducted)} deducted` : ""} of ${fmt(earned)}`;
               return (
                 <div
@@ -70,9 +92,7 @@ export default function StaffBalancesSection({ ctx }) {
                     </div>
                   </div>
                   <div className="text-right flex-shrink-0 pl-2">
-                    {earned === 0 ? (
-                      <span className="muted text-xs">—</span>
-                    ) : balance > 0.01 ? (
+                    {balance > 0.01 ? (
                       <div>
                         <p className="text-sm font-semibold text-amber-600 dark:text-amber-400">
                           Owe {fmt(balance)}

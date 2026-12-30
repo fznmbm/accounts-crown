@@ -18,6 +18,7 @@ const getIssues = ({ staff, staffLicences, staffTraining }) => {
       { label: "Driver licence", date: l.driverLicenceExpiry },
       { label: "Vehicle licence", date: l.vehicleLicenceExpiry },
       { label: "Insurance", date: l.insuranceExpiry },
+      { label: "MOT", date: l.motExpiry },
     ].forEach(({ label, date }) => {
       if (!date) return;
       const d = daysUntil(date);
