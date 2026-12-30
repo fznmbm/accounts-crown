@@ -9,38 +9,7 @@ import { useNotes } from "../context/NotesContext";
 import { getExpectedSubmissions } from "../lib/monthStatus";
 import { dueReminders } from "../lib/notes";
 import { currentMonth, currentYear, MONTHS } from "../lib/utils";
-import { useFeature } from "../context/LicenceContext";
-import { AddonBadge } from "./AddonGate";
-
-const NAV = [
-  { to: "/dashboard", label: "Dashboard" },
-  { to: "/month-close", label: "Month Close" },
-  { to: "/notes", label: "Notes" },
-  { to: "/deadlines", label: "Deadlines" },
-  { to: "/attendance", label: "Attendance" },
-  { to: "/holidays", label: "Holiday Calendar" },
-  { to: "/routes", label: "Routes" },
-  { to: "/invoices", label: "Invoices" },
-  { to: "/remittances", label: "Remittances" },
-  { to: "/allocations", label: "Allocations" },
-  { to: "/staff", label: "Staff" },
-  { to: "/payments", label: "Staff Payments" },
-  { to: "/staff-ledger", label: "Staff Ledger" },
-  { to: "/compliance", label: "Compliance" },
-  { to: "/booking-records", label: "Booking records" },
-  { to: "/staff-pool", label: "Staff pool" },
-  { to: "/applications", label: "Applications" },
-  { to: "/invoice-submissions", label: "Invoice Submissions" },
-  { to: "/reports", label: "Reports" },
-  { heading: "Accounts", addon: "accounts" },
-  { to: "/expenses", label: "Expenses", addon: "accounts" },
-  { to: "/vat", label: "VAT", addon: "accounts" },
-  { to: "/payroll", label: "Payroll & HMRC", addon: "accounts" },
-  { to: "/home-mileage", label: "Home & mileage", addon: "accounts" },
-  { to: "/accountant-pack", label: "Accountant pack", addon: "accounts" },
-  { heading: "System" },
-  { to: "/audit", label: "Audit Log" },
-];
+import MainMenu, { menuLinkClass } from "./MainMenu";
 
 function SunIcon() {
   return (
@@ -169,21 +138,6 @@ export default function Layout() {
   const lastMonth = currentMonth() === 0 ? 11 : currentMonth() - 1;
   const lastMonthYear =
     currentMonth() === 0 ? currentYear() - 1 : currentYear();
-  // Company Accounts add-on: full section when on, one locked item when off
-  const accountsOn = useFeature("accounts");
-  const nav = useMemo(() => {
-    if (accountsOn) return NAV;
-    const out = [];
-    let lockedAdded = false;
-    for (const item of NAV) {
-      if (item.addon !== "accounts") out.push(item);
-      else if (!lockedAdded) {
-        out.push({ to: "/expenses", label: "Company Accounts", locked: true });
-        lockedAdded = true;
-      }
-    }
-    return out;
-  }, [accountsOn]);
 
   const missingInvoices = useMemo(
     () =>
@@ -218,6 +172,36 @@ export default function Layout() {
     pendingSubmissions +
     missingInvoices +
     notesDue;
+  const many = (n, one) => `${n} ${one}${n !== 1 ? "s" : ""}`;
+  const counts = {
+    "/notes": [
+      {
+        n: notesDue,
+        tone: "amber",
+        title: `${many(notesDue, "note reminder")} due`,
+      },
+    ],
+    "/staff-pool": [
+      { n: poolWaiting, title: `${poolWaiting} waiting for you in Staff pool` },
+    ],
+    "/applications": [
+      {
+        n: pendingCount,
+        title: `${many(pendingCount, "application")} to review`,
+      },
+    ],
+    "/invoice-submissions": [
+      {
+        n: missingInvoices,
+        title: `${many(missingInvoices, "invoice")} not received for ${MONTHS[lastMonth]} ${lastMonthYear}`,
+      },
+      {
+        n: pendingSubmissions,
+        tone: "amber",
+        title: `${many(pendingSubmissions, "submission")} awaiting review`,
+      },
+    ],
+  };
 
   return (
     <div className="flex h-dvh overflow-hidden bg-gray-50 dark:bg-gray-950">
@@ -290,100 +274,15 @@ export default function Layout() {
           </button>
         </div>
 
-        {/* Nav */}
-        <nav className="flex-1 px-2 py-3 space-y-0.5 overflow-y-auto">
-          {nav.map(({ to, label, heading, addon, locked }) =>
-            heading ? (
-              <p
-                key={heading}
-                className="flex items-center gap-1.5 px-3 pt-4 pb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500"
-              >
-                {heading}
-                {addon && <AddonBadge />}
-              </p>
-            ) : (
-              <NavLink
-                key={to}
-                to={to}
-                className={({ isActive }) =>
-                  `flex items-center justify-between px-3 py-2.5 lg:py-2 rounded-lg text-sm transition-colors ${
-                    isActive
-                      ? "bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 font-medium"
-                      : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-200"
-                  }`
-                }
-              >
-                {locked ? (
-                  <>
-                    <span className="flex items-center gap-1.5">
-                      <span aria-hidden="true">🔒</span>
-                      {label}
-                    </span>
-                    <AddonBadge />
-                  </>
-                ) : (
-                  <span>{label}</span>
-                )}
-                {label === "Notes" && notesDue > 0 && (
-                  <span
-                    className="ml-1 bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center"
-                    title={`${notesDue} note reminder${notesDue !== 1 ? "s" : ""} due`}
-                  >
-                    {notesDue}
-                  </span>
-                )}
-                {label === "Staff pool" && poolWaiting > 0 && (
-                  <span
-                    className="ml-1 bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center"
-                    title={`${poolWaiting} waiting for you`}
-                  >
-                    {poolWaiting}
-                  </span>
-                )}
-                {label === "Applications" && pendingCount > 0 && (
-                  <span className="ml-1 bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center">
-                    {pendingCount}
-                  </span>
-                )}
-                {label === "Invoice Submissions" &&
-                  (missingInvoices > 0 || pendingSubmissions > 0) && (
-                    <span className="ml-1 flex items-center gap-1">
-                      {missingInvoices > 0 && (
-                        <span
-                          className="bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center"
-                          title={`${missingInvoices} invoice${missingInvoices !== 1 ? "s" : ""} not received for ${MONTHS[lastMonth]} ${lastMonthYear}`}
-                        >
-                          {missingInvoices}
-                        </span>
-                      )}
-                      {pendingSubmissions > 0 && (
-                        <span
-                          className="bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center"
-                          title={`${pendingSubmissions} submission${pendingSubmissions !== 1 ? "s" : ""} awaiting review`}
-                        >
-                          {pendingSubmissions}
-                        </span>
-                      )}
-                    </span>
-                  )}
-              </NavLink>
-            ),
-          )}
-        </nav>
+        <MainMenu counts={counts} />
 
         {/* Bottom: Settings + Theme toggle */}
         <div className="px-2 pb-3 space-y-0.5 border-t border-gray-100 dark:border-gray-800 pt-2">
-          <NavLink
-            to="/settings"
-            className={({ isActive }) =>
-              `flex items-center px-3 py-2 rounded-lg text-sm transition-colors ${
-                isActive
-                  ? "bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 font-medium"
-                  : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-200"
-              }`
-            }
-          >
+          <NavLink to="/settings" className={menuLinkClass}>
             Settings
+          </NavLink>
+          <NavLink to="/audit" className={menuLinkClass}>
+            Audit Log
           </NavLink>
 
           {/* Dark mode toggle */}
