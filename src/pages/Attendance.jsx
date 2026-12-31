@@ -8,6 +8,7 @@ import DayCell from "../components/DayCell";
 import AttendanceDay from "../components/AttendanceDay";
 import AttendanceRoute from "../components/AttendanceRoute";
 import { Choices } from "../components/PoolFields";
+import { addHoliday, holidayOn } from "../lib/holidays";
 import { isMonthClosed } from "../lib/monthClose";
 import { toast } from "sonner";
 import { useConfirm } from "../context/ConfirmContext";
@@ -280,19 +281,11 @@ export default function Attendance() {
         ? `Route ${route.number} starts on ${runDay(route.firstRunDay)}.`
         : `Route ${route.number} ended on ${runDay(route.lastRunDay)}.`;
 
-  const getHolidayLabel = (date) => {
-    const key = dateKey(date);
-    return holidays.find((h) => h.date === key)?.label || "";
-  };
+  const getHolidayLabel = (date, routeId) =>
+    holidayOn(holidays, dateKey(date), routeId)?.label || "";
 
-  const getHolidayType = (date, routeId) => {
-    const key = dateKey(date);
-    return (
-      holidays.find(
-        (h) => h.date === key && (h.allRoutes || h.routeIds?.includes(routeId)),
-      )?.type || "school_holiday"
-    );
-  };
+  const getHolidayType = (date, routeId) =>
+    holidayOn(holidays, dateKey(date), routeId)?.type || "school_holiday";
 
   const HOL_LABEL = {
     bank_holiday: "BH",
@@ -2196,10 +2189,7 @@ export default function Attendance() {
   // register can disagree: a holiday added after the day was marked as run,
   // or a holiday deleted after the day was marked "no run (holiday)".
   const holidayFor = (dateStr, routeId) =>
-    holidays.find(
-      (h) =>
-        h.date === dateStr && (h.allRoutes || h.routeIds?.includes(routeId)),
-    );
+    holidayOn(holidays, dateStr, routeId);
   const routesWithAlloc = (recs) =>
     [...new Set(recs.map((a) => a.routeId))].filter((rid) =>
       allocations.some(
@@ -2221,7 +2211,7 @@ export default function Attendance() {
           month: "short",
         });
         const label = withLabel
-          ? ` (${getHolidayLabel(new Date(d)) || "holiday"})`
+          ? ` (${[...new Set(recs.filter((a) => a.date === d).map((a) => getHolidayLabel(new Date(d), a.routeId)))].filter(Boolean).join(", ") || "holiday"})`
           : "";
         return `${day}${label}: Route ${nums.join(", ")}`;
       })
@@ -2322,36 +2312,22 @@ export default function Attendance() {
     await deleteAttendanceRecords(ids);
     toast.success(`${ids.length} day${ids.length !== 1 ? "s" : ""} cleared.`);
   };
-  // Puts route holidays into the Holiday Calendar for just those routes. A
-  // date that already has an entry of the same type for other routes gets
-  // these routes added to it.
+  // Puts route holidays into the Holiday Calendar for just those routes. When
+  // that means every route is off, it becomes one holiday for all routes.
   const addToCalendar = async (days) => {
-    const list = [...holidays];
+    let list = holidays;
     days.forEach(({ date, routeId, reason }) => {
-      const i = list.findIndex(
-        (h) => h.date === date && !h.allRoutes && h.type === reason,
-      );
-      if (i >= 0) {
-        if (!list[i].routeIds?.includes(routeId))
-          list[i] = {
-            ...list[i],
-            routeIds: [...(list[i].routeIds || []), routeId],
-          };
-      } else {
-        const [y, m] = date.split("-");
-        list.push({
-          id: uid(),
-          date,
-          label:
-            NO_RUN_REASONS.find((r) => r.value === reason)?.label || "Holiday",
-          type: reason,
-          allRoutes: false,
-          routeIds: [routeId],
-          month: parseInt(m) - 1,
-          year: parseInt(y),
-          createdAt: Date.now(),
-        });
-      }
+      list = addHoliday(list, routes, {
+        dates: [date],
+        label:
+          list.find((h) => h.date === date && !h.allRoutes && h.type === reason)
+            ?.label ||
+          NO_RUN_REASONS.find((r) => r.value === reason)?.label ||
+          "Holiday",
+        type: reason,
+        allRoutes: false,
+        routeIds: [routeId],
+      }).list;
     });
     return setHolidays(list);
   };
@@ -3410,7 +3386,10 @@ export default function Attendance() {
                               const holType = getHolidayType(day, route.id);
                               return (
                                 <div
-                                  title={[getHolidayLabel(day), detail.title]
+                                  title={[
+                                    getHolidayLabel(day, route.id),
+                                    detail.title,
+                                  ]
                                     .filter(Boolean)
                                     .join("\n")}
                                   className={`w-full h-full min-h-9 py-1 px-0.5 rounded-lg border text-xs font-semibold flex flex-col items-center justify-center cursor-default select-none relative overflow-hidden ${HOL_STYLE[holType] || STATUS_STYLE.no_run_yellow}`}
