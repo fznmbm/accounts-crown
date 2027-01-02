@@ -1,5 +1,5 @@
 import jsPDF from "jspdf";
-import { cleanNum } from "./utils";
+import { vatRateOf } from "./utils";
 
 // ── Formatting helpers ────────────────────────────────────────────────────────
 const fmtPDF = (n) =>
@@ -24,143 +24,17 @@ function rText(doc, text, x, y) {
   doc.text(String(text), x - w, y);
 }
 
-// ── Line builder (mirrors invoiceGenerator.js logic) ─────────────────────────
-export function buildLines({ route, bands, notes, standardDays, daysWorked }) {
-  const rNum = cleanNum(route.number);
-  const usesBands =
-    bands && Object.keys(bands).length > 0 && route.rateBands?.length > 0;
-
-  let lines = [];
-
-  if (!usesBands) {
-    lines = [
-      {
-        description: `Route ${rNum} ${route.name}${notes ? ` — ${notes}` : ""}`,
-        qty: Number(daysWorked),
-        unitPrice: Number(route.dailyRate),
-        amount:
-          Math.round(Number(daysWorked) * Number(route.dailyRate) * 100) / 100,
-      },
-    ];
-  } else {
-    const allAdditive = route.rateBands.every((b) => b.isAdditive);
-    const datedBand = route.rateBands.find(
-      (b) => !b.isAdditive && b.effectiveFrom,
-    );
-    const hasDatedReplacement = !!datedBand;
-
-    const stdLabel = hasDatedReplacement
-      ? `Route ${rNum} ${route.name} — Before ${new Date(
-          datedBand.effectiveFrom,
-        ).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`
-      : `Route ${rNum} ${route.name} — Standard run${notes ? ` — ${notes}` : ""}`;
-
-    const hasReplacementBand = route.rateBands.some((b) => !b.isAdditive);
-    lines = [
-      ...((allAdditive || hasReplacementBand) && standardDays > 0
-        ? [
-            {
-              description: stdLabel,
-              qty: standardDays,
-              unitPrice: Number(route.dailyRate),
-              amount:
-                Math.round(standardDays * Number(route.dailyRate) * 100) / 100,
-            },
-          ]
-        : []),
-      ...route.rateBands
-        .filter((b) => bands[b.id] && Number(bands[b.id]) > 0)
-        .map((b) => ({
-          description:
-            b.effectiveFrom && !b.isAdditive
-              ? `From ${new Date(b.effectiveFrom).toLocaleDateString("en-GB", {
-                  day: "numeric",
-                  month: "short",
-                })} — ${b.description}`
-              : b.description,
-          qty: Number(bands[b.id]),
-          unitPrice: Number(b.wsccRate),
-          amount:
-            Math.round(Number(bands[b.id]) * Number(b.wsccRate) * 100) / 100,
-        })),
-    ];
-  }
-
-  lines.push(...paLines({ route, bands, standardDays, daysWorked }));
-  return lines;
-}
-
-/**
- * The PA lines of an invoice. Every day at the route's PA contract rate,
- * except days on a band that has its own PA contract rate (wsccPaRate).
- * Used for the invoice's lines and its total, so they always agree.
- */
-export function paLines({ route, bands, standardDays, daysWorked }) {
-  if (!route?.primaryPAId) return [];
-  const n = (v) =>
-    v === "" || v == null || isNaN(Number(v)) ? null : Number(v);
-  const r2 = (v) => Math.round(v * 100) / 100;
-  const base = Number(route.paDailyRate || 0);
-  const totalQty =
-    Number(daysWorked) > 0 ? Number(daysWorked) : Number(standardDays);
-  const usesBands =
-    bands && Object.keys(bands).length > 0 && route.rateBands?.length > 0;
-  const own = usesBands
-    ? route.rateBands.filter(
-        (b) =>
-          !b.isAdditive &&
-          Number(bands[b.id]) > 0 &&
-          n(b.wsccPaRate) != null &&
-          n(b.wsccPaRate) !== base,
-      )
-    : [];
-  const restQty = totalQty - own.reduce((s, b) => s + Number(bands[b.id]), 0);
-  const out = [];
-  if (base > 0 && restQty > 0)
-    out.push({
-      description: own.length ? "PA — standard" : "PA",
-      qty: restQty,
-      unitPrice: base,
-      amount: r2(restQty * base),
-    });
-  own.forEach((b) => {
-    const rate = n(b.wsccPaRate);
-    const qty = Number(bands[b.id]);
-    if (rate > 0)
-      out.push({
-        description: `PA — ${b.description}`,
-        qty,
-        unitPrice: rate,
-        amount: r2(qty * rate),
-      });
-  });
-  return out;
-}
-
 // ── Main export ───────────────────────────────────────────────────────────────
-export function generateInvoicePDFBlob({
-  invoiceNumber,
-  route,
-  settings,
-  daysWorked,
-  invoiceDate,
-  month,
-  year,
-  bands = {},
-  notes = "",
-  standardDays = 0,
-  recipient = null,
-}) {
-  const vatRate = Number(settings?.vatRate || 20);
+// inv: { invoiceNumber, invoiceDate, poNumber, lines, netTotal, vat, total } —
+// the saved invoice, so the PDF always says what the app says
+export function generateInvoicePDFBlob({ inv, settings, recipient = null }) {
+  const { invoiceNumber, lines, netTotal, vat, total } = inv;
+  const invoiceDate = inv.invoiceDate
+    ? new Date(inv.invoiceDate).toLocaleDateString("en-GB")
+    : "";
   const addressParts = (settings?.address || "")
     .split(/\n|,\s*/)
     .filter(Boolean);
-
-  const lines = buildLines({ route, bands, notes, standardDays, daysWorked });
-  const netTotal =
-    Math.round(lines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
-  const vat = Math.round(netTotal * (vatRate / 100) * 100) / 100;
-  const total = Math.round((netTotal + vat) * 100) / 100;
 
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   let y = M;
@@ -220,7 +94,7 @@ export function generateInvoicePDFBlob({
   [
     ["Invoice Number", String(invoiceNumber)],
     ["Vendor Number", recipient?.supplierRef || settings?.supplierNumber || ""],
-    ["Purchase Order Number", route.poNumber || "—"],
+    ["Purchase Order Number", inv.poNumber || "—"],
   ].forEach(([label, value]) => {
     doc.setFont("helvetica", "bold");
     doc.text(label, M, y);
@@ -256,16 +130,17 @@ export function generateInvoicePDFBlob({
   // Data rows
   doc.setFont("helvetica", "normal");
   lines.forEach((l) => {
-    doc.rect(M, y, CW, rowH, "D");
-    const desc =
-      l.description.length > 55
-        ? l.description.substring(0, 53) + "…"
-        : l.description;
+    // A long description goes onto more lines, so nothing is cut off
+    const desc = doc.splitTextToSize(l.description, SEP1 - M - 4);
+    const h = rowH + (desc.length - 1) * 4;
+    doc.rect(M, y, CW, h, "D");
     doc.text(desc, M + 2, y + 5.5);
     doc.text(String(l.qty), COL_QTY_X, y + 5.5, { align: "center" });
-    doc.text(l.unitPrice.toFixed(2), COL_UNIT_X, y + 5.5, { align: "center" });
+    doc.text(Number(l.unitPrice).toFixed(2), COL_UNIT_X, y + 5.5, {
+      align: "center",
+    });
     rText(doc, fmtPDF(l.amount), COL_AMT_X - 2, y + 5.5);
-    y += rowH;
+    y += h;
   });
 
   // Vertical column separators spanning full table height
@@ -354,7 +229,7 @@ export function generateCreditNotePDFBlob({
   recipient = null,
 }) {
   const amount = Math.abs(creditNote.total || 0);
-  const vatRate = Number(settings?.vatRate || 20);
+  const vatRate = vatRateOf(settings);
   const netTotal = Math.round((amount / (1 + vatRate / 100)) * 100) / 100;
   const vat = Math.round((amount - netTotal) * 100) / 100;
   const addressParts = (settings?.address || "")

@@ -102,7 +102,7 @@ export default function MonthPicker({
             setToRight(left + 250 > window.innerWidth);
             setOpen((o) => !o);
           }}
-          className="flex-1 sm:min-w-[9rem] h-11 sm:h-9 px-2 text-sm font-medium whitespace-nowrap text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-60 transition"
+          className="flex-1 sm:flex-auto sm:w-40 min-w-0 h-11 sm:h-9 px-1 text-sm font-medium whitespace-nowrap text-gray-900 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-60 transition"
         >
           {label}
         </button>

@@ -143,6 +143,12 @@ export const staffLabel = (s) =>
     ? s.name
     : `${s.name} (${s.status === "inactive" ? "left" : s.status})`;
 
+/** The VAT rate in Settings, as a percentage. 0 is a real rate; empty = 20 */
+export const vatRateOf = (settings) => {
+  const v = settings?.vatRate;
+  return v === "" || v == null || isNaN(Number(v)) ? 20 : Number(v);
+};
+
 // ── Route number helpers ─────────────────────────────────────────────────────
 export const cleanNum = (n) =>
   String(n || "")

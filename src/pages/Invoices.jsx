@@ -22,16 +22,8 @@ import {
   liveInvoiceFor,
   isBeforeBooks,
   clientLabelOf,
-  routeRunsOn,
+  vatRateOf,
 } from "../lib/utils";
-// invoiceGenerator (HTML popup) removed — ZIP generation uses invoicePDFBlob exclusively
-//import { generateInvoicePDF } from "../lib/invoiceGenerator";
-import {
-  generateInvoicePDFBlob,
-  buildLines,
-  paLines,
-} from "../lib/invoicePDFBlob";
-import { routeMonthRecords } from "../lib/allocationCalc";
 import {
   invoicesToRevise,
   withChecked,
@@ -43,19 +35,20 @@ import {
   coveredDays,
   endsIn,
 } from "../lib/invoiceCheck";
-import { preInvoiceCheck } from "../lib/preInvoiceCheck";
-import { generateCreditNotePDFBlob } from "../lib/invoicePDFBlob";
+import {
+  generateCreditNotePDFBlob,
+  generateInvoicePDFBlob,
+} from "../lib/invoicePDFBlob";
+import { groupBySchool } from "../lib/invoiceSchools";
 import {
   lineKind,
   lineRouteNumber,
   otherRoutes,
   invoiceRouteDays,
 } from "../lib/invoiceLines";
-import JSZip from "jszip";
 import InvoiceGrid from "../components/InvoiceGrid";
-import NotesBanner from "../components/NotesBanner";
+import GenerateInvoices from "../components/GenerateInvoices";
 import NoteCount from "../components/NoteCount";
-import { makeLink } from "../lib/notes";
 import { withWaitingPayments } from "../lib/remittances";
 
 const STATUS_OPTS = ["unpaid", "partial", "paid"];
@@ -123,9 +116,6 @@ export default function Invoices() {
     holidays = [],
     staff = [],
     billingRecipients,
-    setBillingRecipients,
-    invoiceHolds,
-    setInvoiceHolds,
   } = useApp();
   // Invoices whose days no longer match attendance (revise, credit or check)
   const toRevise = useMemo(
@@ -177,20 +167,12 @@ export default function Invoices() {
   const [parsing, setParsing] = useState(false);
   const [parseErr, setParseErr] = useState("");
   const [preview, setPreview] = useState(null);
-  const [showGen, setShowGen] = useState(false);
-  // Set when the generator is opened from the Not invoiced grid: only that
-  // route is shown and generated. null = the normal all-routes generator.
-  const [genFocusId, setGenFocusId] = useState(null);
-  // Single-route mode only: the rates to invoice at, { day, pa } as typed
-  const [genRate, setGenRate] = useState(null);
-  const [genMonth, setGenMonth] = useState(currentMonth());
-  const [genYear, setGenYear] = useState(currentYear());
-  const [genDate, setGenDate] = useState(
-    new Date().toISOString().split("T")[0],
+  // Generate invoices: null = closed, {} = every route,
+  // { routeId, month, year } = one route (from Not invoiced)
+  const [gen, setGen] = useState(null);
+  const [bySchool, setBySchool] = useState(
+    () => localStorage.getItem("inv_by_school") === "yes",
   );
-  const [genStartNum, setGenStartNum] = useState("");
-  const [genDays, setGenDays] = useState({});
-  const [genBandDays, setGenBandDays] = useState({});
   const [showCreditNote, setShowCreditNote] = useState(false);
   const [creditSource, setCreditSource] = useState(null);
   const [creditForm, setCreditForm] = useState({
@@ -200,137 +182,7 @@ export default function Invoices() {
     invoiceDate: new Date().toISOString().split("T")[0],
   });
   const [showCreditNotes, setShowCreditNotes] = useState(false);
-  const [genNotes, setGenNotes] = useState({});
-  // Routes whose next-month days (up to their last run day) are being added
-  // to this month's invoice: { routeId: days added }
-  const [genCover, setGenCover] = useState({});
-  const [genRecipientId, setGenRecipientId] = useState("");
-  const [generating, setGenerating] = useState(false);
-
   const showConfirm = useConfirm();
-
-  // One numbering sequence for the whole company: every invoice number must
-  // be unique, whoever it's billed to and however it got here (generated,
-  // imported from PDF or added by hand). Next = highest number used + 1.
-  // The recipient's "starting invoice number" in Settings is a floor, for
-  // starting a new range.
-  const nextInvoiceNum = (recipientId) => {
-    const recipient = billingRecipients.find((r) => r.id === recipientId);
-    const floor = Number(recipient?.lastInvoiceNumber) || 0;
-    const used = invoices
-      .map((x) => parseInt(x.invoiceNumber))
-      .filter((n) => Number.isFinite(n));
-    const max = Math.max(floor, 0, ...used);
-    return max > 0 ? String(max + 1) : "";
-  };
-
-  // Days before a route's first run day or after its last don't count
-  const inRun = (a) =>
-    routeRunsOn(
-      routes.find((r) => r.id === a.routeId),
-      a.date,
-    );
-  const getAttendanceDays = (routeId, month, year) =>
-    attendance
-      .filter(
-        (a) =>
-          a.routeId === routeId &&
-          a.month === month &&
-          a.year === year &&
-          inRun(a),
-      )
-      .reduce((s, a) => s + (a.daysValue ?? 1), 0);
-
-  const getAttendanceDaysBefore = (routeId, month, year, cutoffDate) =>
-    attendance
-      .filter(
-        (a) =>
-          a.routeId === routeId &&
-          a.month === month &&
-          a.year === year &&
-          a.date < cutoffDate &&
-          inRun(a),
-      )
-      .reduce((s, a) => s + (a.daysValue ?? 1), 0);
-
-  const getAttendanceDaysFrom = (routeId, month, year, cutoffDate) =>
-    attendance
-      .filter(
-        (a) =>
-          a.routeId === routeId &&
-          a.month === month &&
-          a.year === year &&
-          a.date >= cutoffDate &&
-          inRun(a),
-      )
-      .reduce((s, a) => s + (a.daysValue ?? 1), 0);
-
-  const buildPreFill = (month, year, onlyRouteId = null) => {
-    const days = {};
-    const bandDays = {};
-    routes
-      .filter((r) =>
-        onlyRouteId ? r.id === onlyRouteId : r.active && !r.suspended,
-      )
-      .forEach((r) => {
-        const datedBand = (r.rateBands || []).find(
-          (b) => !b.isAdditive && b.effectiveFrom,
-        );
-        const hasUndatedReplacement = (r.rateBands || []).some(
-          (b) => !b.isAdditive && !b.effectiveFrom,
-        );
-        if (datedBand) {
-          const before = getAttendanceDaysBefore(
-            r.id,
-            month,
-            year,
-            datedBand.effectiveFrom,
-          );
-          const from = getAttendanceDaysFrom(
-            r.id,
-            month,
-            year,
-            datedBand.effectiveFrom,
-          );
-          if (before > 0) days[r.id] = String(before);
-          if (from > 0)
-            bandDays[r.id] = {
-              ...(bandDays[r.id] || {}),
-              [datedBand.id]: String(from),
-            };
-        } else if (hasUndatedReplacement) {
-          const undatedBand = (r.rateBands || []).find(
-            (b) => !b.isAdditive && !b.effectiveFrom,
-          );
-          if (undatedBand?.dayOfWeek?.length > 0) {
-            // Split the register by the weekday band each day used — a band
-            // moves to the nearest running day when its own day didn't run
-            let stdCount = 0;
-            const counts = {};
-            routeMonthRecords(attendance, r, month, year).forEach((a) => {
-              const d = a.daysValue ?? 1;
-              if (a._band && a._band !== "none")
-                counts[a._band] = (counts[a._band] || 0) + d;
-              else stdCount += d;
-            });
-            if (stdCount > 0) days[r.id] = String(stdCount);
-            Object.entries(counts).forEach(([id, n]) => {
-              const band = (r.rateBands || []).find((b) => String(b.id) === id);
-              if (band)
-                bandDays[r.id] = {
-                  ...(bandDays[r.id] || {}),
-                  [band.id]: String(n),
-                };
-            });
-          }
-          // dayOfWeek not set — leave empty for manual entry
-        } else {
-          const total = getAttendanceDays(r.id, month, year);
-          if (total > 0) days[r.id] = String(total);
-        }
-      });
-    return { days, bandDays };
-  };
 
   const f = (k) => (e) => setForm((p) => ({ ...p, [k]: e.target.value }));
   //const findRoute = (num) => routes.find((r) => r.number === num);
@@ -420,7 +272,7 @@ export default function Invoices() {
     )
       return;
     const amount = Math.abs(parseFloat(creditForm.amount)) || 0;
-    const vatRate = Number(settings?.vatRate || 20);
+    const vatRate = vatRateOf(settings);
     const netTotal = Math.round((amount / (1 + vatRate / 100)) * 100) / 100;
     const vat = Math.round((amount - netTotal) * 100) / 100;
     const record = {
@@ -493,7 +345,7 @@ export default function Invoices() {
       const rate =
         pn > 0 && !isNaN(pv)
           ? Math.round((pv / pn) * 1000) / 1000
-          : Number(settings?.vatRate ?? 20) / 100;
+          : vatRateOf(settings) / 100;
       // Days × price sets the net only on a one-line invoice — a multi-line
       // one (PA, a price change) keeps its net
       if ((k === "daysWorked" || k === "unitPrice") && !isMultiLine(p)) {
@@ -883,8 +735,41 @@ export default function Invoices() {
       return bNum - aNum;
     });
 
-  const totalF = filtered.reduce((s, x) => s + (x.total || 0), 0);
-  const paidF = filtered.reduce((s, x) => s + (x.paidAmount || 0), 0);
+  // A replaced invoice's money is on the one that replaced it
+  const counted = filtered.filter((x) => !x.isRevised);
+  const totalF = counted.reduce((s, x) => s + (x.total || 0), 0);
+  const paidF = counted.reduce((s, x) => s + (x.paidAmount || 0), 0);
+  const groups = bySchool
+    ? groupBySchool(filtered, routes)
+    : [{ key: "all", invoices: filtered }];
+  const groupText = (g) =>
+    `${g.invoices.length} invoice${g.invoices.length !== 1 ? "s" : ""}, ${fmt(g.total)}${g.owed > 0.005 ? `, ${fmt(g.owed)} unpaid` : ", all paid"}`;
+
+  // An invoice made in the app can be downloaded again. Its lines must still
+  // add up to its net (it may have been changed by hand since)
+  const canDownload = (inv) =>
+    inv.type !== "credit_note" &&
+    !inv.fileName &&
+    inv.lines?.length > 0 &&
+    Math.abs(
+      inv.lines.reduce((t, l) => t + (Number(l.amount) || 0), 0) -
+        (Number(inv.netTotal) || 0),
+    ) < 0.011;
+  const downloadInvoice = (inv) => {
+    const blob = generateInvoicePDFBlob({
+      inv,
+      settings,
+      recipient:
+        billingRecipients.find((r) => r.id === inv.clientId) ||
+        billingRecipients.find((r) => r.isDefault) ||
+        null,
+    });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `INV-${inv.invoiceNumber}-R${cleanNum(inv.routeNumber)}-${inv.year}-${String(inv.month + 1).padStart(2, "0")}.pdf`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  };
 
   // Edit / Revise / Credit note / PDF / Delete — shared by table and phone cards
   const renderActions = (inv) => (
@@ -909,6 +794,11 @@ export default function Invoices() {
           onClick={() => openCreditNote(inv)}
         >
           CN
+        </button>
+      )}
+      {canDownload(inv) && (
+        <button className="btn-ghost" onClick={() => downloadInvoice(inv)}>
+          ↓ PDF
         </button>
       )}
       {inv.type === "credit_note" && (
@@ -969,85 +859,15 @@ export default function Invoices() {
     </>
   );
 
-  // From the Not invoiced grid: open the generator for one route and month
-  const generateFor = (route, month, year) => {
-    if (billingRecipients.filter((r) => r.active).length === 0) {
+  const openGenerate = (start) => {
+    if (!billingRecipients.some((r) => r.active)) {
       toast.error(
         "Add a billing recipient in Settings before generating invoices.",
       );
       return;
     }
-    const defaultR =
-      billingRecipients.find((r) => r.isDefault && r.active) ||
-      billingRecipients.find((r) => r.active) ||
-      null;
-    const rid = defaultR?.id || "";
-    setGenRecipientId(rid);
-    setGenStartNum(nextInvoiceNum(rid));
-    setGenMonth(month);
-    setGenYear(year);
-    // Only this route is shown and filled in
-    const { days, bandDays } = buildPreFill(month, year, route.id);
-    setGenFocusId(route.id);
-    setGenRate(rateFor(route.id, month, year));
-    setGenDays(days);
-    setGenBandDays(bandDays);
-    setGenCover({});
-    setGenNotes({});
-    setShowGen(true);
+    setGen(start);
   };
-
-  // Rates for one route and month: the ones saved with that month's hold,
-  // else the route's current rates
-  const rateFor = (routeId, month, year) => {
-    const r = routes.find((x) => x.id === routeId);
-    const h = invoiceHolds.find(
-      (x) =>
-        x.routeId === routeId &&
-        x.month === month &&
-        x.year === year &&
-        x.status === "on_hold",
-    );
-    return {
-      day: String(h?.dayRate ?? r?.dailyRate ?? ""),
-      pa: String(h?.paDayRate ?? r?.paDailyRate ?? ""),
-      fromHold: h?.dayRate != null,
-    };
-  };
-  const rateNum = (v, fallback) =>
-    v === "" || v == null ? Number(fallback) || 0 : Number(v) || 0;
-
-  // Routes listed in the generator: just the focused one (even if it has
-  // since ended), with the rates typed in the rate boxes, or every active route
-  const genFocusOrig = genFocusId
-    ? routes.find((r) => r.id === genFocusId)
-    : null;
-  const genRoutes = genFocusId
-    ? routes
-        .filter((r) => r.id === genFocusId)
-        .map((r) =>
-          genRate
-            ? {
-                ...r,
-                dailyRate: rateNum(genRate.day, r.dailyRate),
-                paDailyRate: rateNum(genRate.pa, r.paDailyRate),
-              }
-            : r,
-        )
-    : routes.filter((r) => r.active && !r.suspended);
-  const genFocusRoute = genFocusId ? genRoutes[0] : null;
-
-  // Numbers this run would use that already belong to another invoice
-  const genCount = genRoutes.filter(
-    (r) => genDays[r.id] || Object.keys(genBandDays[r.id] || {}).length > 0,
-  ).length;
-  const usedNumbers = new Set(invoices.map((x) => String(x.invoiceNumber)));
-  const genClashes =
-    parseInt(genStartNum) > 0
-      ? Array.from({ length: genCount }, (_, i) =>
-          String(parseInt(genStartNum) + i),
-        ).filter((n) => usedNumbers.has(n))
-      : [];
 
   // From the grid: show that invoice in the list
   const viewInvoice = (inv) => {
@@ -1065,31 +885,7 @@ export default function Invoices() {
         subtitle={`${invoices.length} total · ${invoices.filter((x) => x.status === "unpaid").length} unpaid`}
         actions={
           <div className="flex gap-2">
-            <button
-              className="btn-secondary"
-              onClick={() => {
-                if (billingRecipients.filter((r) => r.active).length === 0) {
-                  toast.error(
-                    "Add a billing recipient in Settings before generating invoices.",
-                  );
-                  return;
-                }
-                const defaultR =
-                  billingRecipients.find((r) => r.isDefault && r.active) ||
-                  billingRecipients.find((r) => r.active) ||
-                  null;
-                const rid = defaultR?.id || "";
-                setGenRecipientId(rid);
-                setGenStartNum(nextInvoiceNum(rid));
-                const { days, bandDays } = buildPreFill(genMonth, genYear);
-                setGenFocusId(null);
-                setGenDays(days);
-                setGenBandDays(bandDays);
-                setGenCover({});
-                setGenNotes({});
-                setShowGen(true);
-              }}
-            >
+            <button className="btn-secondary" onClick={() => openGenerate({})}>
               Generate invoices
             </button>
             <button className="btn-primary" onClick={openAdd}>
@@ -1122,7 +918,9 @@ export default function Invoices() {
       {view === "gaps" ? (
         <div className="page-body">
           <InvoiceGrid
-            onGenerate={generateFor}
+            onGenerate={(route, month, year) =>
+              openGenerate({ routeId: route.id, month, year })
+            }
             onViewInvoice={viewInvoice}
             focusRouteId={gridFocusId}
             onClearFocus={() => setGridFocusId(null)}
@@ -1525,6 +1323,21 @@ export default function Invoices() {
               />
               Show credit notes
             </label>
+            <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={bySchool}
+                onChange={(e) => {
+                  setBySchool(e.target.checked);
+                  localStorage.setItem(
+                    "inv_by_school",
+                    e.target.checked ? "yes" : "no",
+                  );
+                }}
+                className="w-3.5 h-3.5 rounded"
+              />
+              Group by school
+            </label>
             <button
               className="btn-ghost text-xs text-purple-600 dark:text-purple-400"
               onClick={() => openCreditNote(null)}
@@ -1557,59 +1370,73 @@ export default function Invoices() {
             <>
               {/* Phones: one card per invoice */}
               <div className="md:hidden space-y-2">
-                {filtered.map((inv) => (
-                  <div key={inv.id} className="card p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <p className="font-mono font-semibold text-gray-900 dark:text-gray-100">
-                            #{inv.invoiceNumber}
+                {groups.map((g) => (
+                  <div key={g.key} className="space-y-2">
+                    {g.school && (
+                      <div className="pt-3">
+                        <p className="section-title">{g.school}</p>
+                        <p className="text-sm text-gray-500 dark:text-gray-400">
+                          {groupText(g)}
+                        </p>
+                      </div>
+                    )}
+                    {g.invoices.map((inv) => (
+                      <div key={inv.id} className="card p-4">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <p className="font-mono font-semibold text-gray-900 dark:text-gray-100">
+                                #{inv.invoiceNumber}
+                              </p>
+                              {renderTags(inv)}
+                            </div>
+                            <p className="text-sm text-gray-700 dark:text-gray-300">
+                              Route {cleanNum(inv.routeNumber)}
+                              {otherRoutes(inv, routes).map(
+                                (rn) => ` + ${cleanNum(rn)}`,
+                              )}{" "}
+                              · {inv.routeName}
+                            </p>
+                            <p className="muted">
+                              {MONTHS_SHORT[inv.month]} {inv.year}
+                              {inv.daysWorked
+                                ? ` · ${inv.daysWorked} days`
+                                : ""}
+                            </p>
+                          </div>
+                          <div className="text-right flex-shrink-0">
+                            <p className="text-base font-semibold text-gray-900 dark:text-gray-100">
+                              {fmt(inv.total)}
+                            </p>
+                            <div className="mt-1">
+                              <Badge type={inv.status} />
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs text-gray-500 dark:text-gray-400">
+                          <span>Net {fmt(inv.netTotal)}</span>
+                          <span>VAT {fmt(inv.vat)}</span>
+                          {inv.paidAmount > 0 && (
+                            <span className="text-green-700 dark:text-green-400 font-medium">
+                              Received {fmt(inv.paidAmount)}
+                            </span>
+                          )}
+                        </div>
+                        {inv.revisionNote && (
+                          <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
+                            {inv.revisionNote}
                           </p>
-                          {renderTags(inv)}
-                        </div>
-                        <p className="text-sm text-gray-700 dark:text-gray-300">
-                          Route {cleanNum(inv.routeNumber)}
-                          {otherRoutes(inv, routes).map(
-                            (rn) => ` + ${cleanNum(rn)}`,
-                          )}{" "}
-                          · {inv.routeName}
-                        </p>
-                        <p className="muted">
-                          {MONTHS_SHORT[inv.month]} {inv.year}
-                          {inv.daysWorked ? ` · ${inv.daysWorked} days` : ""}
-                        </p>
-                      </div>
-                      <div className="text-right flex-shrink-0">
-                        <p className="text-base font-semibold text-gray-900 dark:text-gray-100">
-                          {fmt(inv.total)}
-                        </p>
-                        <div className="mt-1">
-                          <Badge type={inv.status} />
+                        )}
+                        {inv.notes && (
+                          <p className="text-xs text-amber-600 dark:text-amber-400 italic mt-1">
+                            {inv.notes}
+                          </p>
+                        )}
+                        <div className="flex gap-1 flex-wrap mt-2 -ml-2">
+                          {renderActions(inv)}
                         </div>
                       </div>
-                    </div>
-                    <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs text-gray-500 dark:text-gray-400">
-                      <span>Net {fmt(inv.netTotal)}</span>
-                      <span>VAT {fmt(inv.vat)}</span>
-                      {inv.paidAmount > 0 && (
-                        <span className="text-green-700 dark:text-green-400 font-medium">
-                          Received {fmt(inv.paidAmount)}
-                        </span>
-                      )}
-                    </div>
-                    {inv.revisionNote && (
-                      <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
-                        {inv.revisionNote}
-                      </p>
-                    )}
-                    {inv.notes && (
-                      <p className="text-xs text-amber-600 dark:text-amber-400 italic mt-1">
-                        {inv.notes}
-                      </p>
-                    )}
-                    <div className="flex gap-1 flex-wrap mt-2 -ml-2">
-                      {renderActions(inv)}
-                    </div>
+                    ))}
                   </div>
                 ))}
               </div>
@@ -1632,70 +1459,89 @@ export default function Invoices() {
                         <th className="th"></th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-                      {filtered.map((inv) => (
-                        <tr key={inv.id} className="tr">
-                          <td className="td">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <p className="font-mono font-semibold text-gray-900 dark:text-gray-100">
-                                #{inv.invoiceNumber}
-                              </p>
-                              {renderTags(inv)}
-                            </div>
-                            {inv.poNumber && (
-                              <p className="font-mono text-xs text-gray-400 dark:text-gray-500">
-                                {inv.poNumber}
-                              </p>
-                            )}
-                            {inv.revisionNote && (
-                              <p className="text-xs text-amber-600 dark:text-amber-400 mt-0.5">
-                                {inv.revisionNote}
-                              </p>
-                            )}
-                          </td>
-                          <td className="td">
-                            <p className="text-sm text-gray-900 dark:text-gray-100">
-                              Route {cleanNum(inv.routeNumber)}
-                              {otherRoutes(inv, routes).map(
-                                (rn) => ` + ${cleanNum(rn)}`,
+                    {groups.map((g) => (
+                      <tbody
+                        className="divide-y divide-gray-100 dark:divide-gray-700"
+                        key={g.key}
+                      >
+                        {g.school && (
+                          <tr className="bg-gray-50 dark:bg-gray-900/40">
+                            <th
+                              scope="colgroup"
+                              colSpan={10}
+                              className="px-4 py-2 text-left text-sm font-semibold text-gray-900 dark:text-gray-100"
+                            >
+                              {g.school}
+                              <span className="ml-3 font-normal text-gray-500 dark:text-gray-400">
+                                {groupText(g)}
+                              </span>
+                            </th>
+                          </tr>
+                        )}
+                        {g.invoices.map((inv) => (
+                          <tr key={inv.id} className="tr">
+                            <td className="td">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <p className="font-mono font-semibold text-gray-900 dark:text-gray-100">
+                                  #{inv.invoiceNumber}
+                                </p>
+                                {renderTags(inv)}
+                              </div>
+                              {inv.poNumber && (
+                                <p className="font-mono text-xs text-gray-400 dark:text-gray-500">
+                                  {inv.poNumber}
+                                </p>
                               )}
-                            </p>
-                            <p className="muted">{inv.routeName}</p>
-                            {inv.notes && (
-                              <p className="text-xs text-amber-600 dark:text-amber-400 italic mt-0.5">
-                                {inv.notes}
+                              {inv.revisionNote && (
+                                <p className="text-xs text-amber-600 dark:text-amber-400 mt-0.5">
+                                  {inv.revisionNote}
+                                </p>
+                              )}
+                            </td>
+                            <td className="td">
+                              <p className="text-sm text-gray-900 dark:text-gray-100">
+                                Route {cleanNum(inv.routeNumber)}
+                                {otherRoutes(inv, routes).map(
+                                  (rn) => ` + ${cleanNum(rn)}`,
+                                )}
                               </p>
-                            )}
-                          </td>
-                          <td className="td text-gray-600 dark:text-gray-400">
-                            {MONTHS_SHORT[inv.month]} {inv.year}
-                          </td>
-                          <td className="td-r text-gray-500 dark:text-gray-400">
-                            {inv.daysWorked || "—"}
-                          </td>
-                          <td className="td-r text-gray-600 dark:text-gray-400">
-                            {fmt(inv.netTotal)}
-                          </td>
-                          <td className="td-r text-gray-400 dark:text-gray-500 text-xs">
-                            {fmt(inv.vat)}
-                          </td>
-                          <td className="td-r font-semibold text-gray-900 dark:text-gray-100">
-                            {fmt(inv.total)}
-                          </td>
-                          <td className="td-r font-medium text-green-700 dark:text-green-400">
-                            {inv.paidAmount > 0 ? fmt(inv.paidAmount) : "—"}
-                          </td>
-                          <td className="td">
-                            <Badge type={inv.status} />
-                          </td>
-                          <td className="td">
-                            <div className="flex gap-1 flex-wrap">
-                              {renderActions(inv)}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
+                              <p className="muted">{inv.routeName}</p>
+                              {inv.notes && (
+                                <p className="text-xs text-amber-600 dark:text-amber-400 italic mt-0.5">
+                                  {inv.notes}
+                                </p>
+                              )}
+                            </td>
+                            <td className="td text-gray-600 dark:text-gray-400">
+                              {MONTHS_SHORT[inv.month]} {inv.year}
+                            </td>
+                            <td className="td-r text-gray-500 dark:text-gray-400">
+                              {inv.daysWorked || "—"}
+                            </td>
+                            <td className="td-r text-gray-600 dark:text-gray-400">
+                              {fmt(inv.netTotal)}
+                            </td>
+                            <td className="td-r text-gray-400 dark:text-gray-500 text-xs">
+                              {fmt(inv.vat)}
+                            </td>
+                            <td className="td-r font-semibold text-gray-900 dark:text-gray-100">
+                              {fmt(inv.total)}
+                            </td>
+                            <td className="td-r font-medium text-green-700 dark:text-green-400">
+                              {inv.paidAmount > 0 ? fmt(inv.paidAmount) : "—"}
+                            </td>
+                            <td className="td">
+                              <Badge type={inv.status} />
+                            </td>
+                            <td className="td">
+                              <div className="flex gap-1 flex-wrap">
+                                {renderActions(inv)}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    ))}
                   </table>
                 </div>
               </div>
@@ -1704,806 +1550,15 @@ export default function Invoices() {
         </div>
       )}
 
-      {showGen && (
-        <Modal
-          title={
-            genFocusRoute
-              ? `Generate invoice · Route ${cleanNum(genFocusRoute.number)}`
-              : "Generate invoices"
-          }
-          onClose={() => setShowGen(false)}
-          size="lg"
-        >
-          <div className="space-y-4">
-            {genFocusRoute && (
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:justify-between rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 px-3 py-2.5 text-sm">
-                <span className="text-blue-800 dark:text-blue-300">
-                  Only{" "}
-                  <b>
-                    Route {cleanNum(genFocusRoute.number)} · {MONTHS[genMonth]}{" "}
-                    {genYear}
-                  </b>{" "}
-                  will be invoiced.
-                </span>
-                <button
-                  type="button"
-                  className="btn-ghost text-xs self-start sm:self-auto"
-                  onClick={() => {
-                    const { days, bandDays } = buildPreFill(genMonth, genYear);
-                    setGenFocusId(null);
-                    setGenDays(days);
-                    setGenBandDays(bandDays);
-                    setGenCover({});
-                  }}
-                >
-                  Show all routes
-                </button>
-              </div>
-            )}
-            {/* Notes for these routes this month — read before invoicing */}
-            <NotesBanner
-              month={genMonth}
-              year={genYear}
-              items={genRoutes.map((r) => ({ type: "route", id: r.id }))}
-              categories={["invoicing", "route"]}
-              addLink={genFocusOrig ? makeLink("route", genFocusOrig) : null}
-            />
-            {genFocusRoute && genRate && (
-              <div className="space-y-1">
-                <FormGrid cols={2}>
-                  <FormField label="Contract rate (£/day)">
-                    <input
-                      className="input"
-                      type="number"
-                      inputMode="decimal"
-                      min="0"
-                      step="0.01"
-                      value={genRate.day}
-                      onChange={(e) =>
-                        setGenRate((g) => ({ ...g, day: e.target.value }))
-                      }
-                    />
-                    {rateNum(genRate.day, 0) !==
-                      Number(genFocusOrig?.dailyRate || 0) && (
-                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                        Route's current rate:{" "}
-                        {fmt(genFocusOrig?.dailyRate || 0)} ·{" "}
-                        <button
-                          type="button"
-                          className="text-blue-600 dark:text-blue-400 font-medium underline underline-offset-2 py-1"
-                          onClick={() =>
-                            setGenRate((g) => ({
-                              ...g,
-                              day: String(genFocusOrig?.dailyRate ?? ""),
-                            }))
-                          }
-                        >
-                          Use this
-                        </button>
-                      </p>
-                    )}
-                  </FormField>
-                  {genFocusRoute.primaryPAId && (
-                    <FormField label="PA rate (£/day)">
-                      <input
-                        className="input"
-                        type="number"
-                        inputMode="decimal"
-                        min="0"
-                        step="0.01"
-                        value={genRate.pa}
-                        onChange={(e) =>
-                          setGenRate((g) => ({ ...g, pa: e.target.value }))
-                        }
-                      />
-                      {rateNum(genRate.pa, 0) !==
-                        Number(genFocusOrig?.paDailyRate || 0) && (
-                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                          Route's current rate:{" "}
-                          {fmt(genFocusOrig?.paDailyRate || 0)} ·{" "}
-                          <button
-                            type="button"
-                            className="text-blue-600 dark:text-blue-400 font-medium underline underline-offset-2 py-1"
-                            onClick={() =>
-                              setGenRate((g) => ({
-                                ...g,
-                                pa: String(genFocusOrig?.paDailyRate ?? ""),
-                              }))
-                            }
-                          >
-                            Use this
-                          </button>
-                        </p>
-                      )}
-                    </FormField>
-                  )}
-                </FormGrid>
-                {genRate.fromHold && (
-                  <p className="text-xs text-purple-700 dark:text-purple-400">
-                    ⏸ Filled in from the rate saved when this month was put on
-                    hold.
-                  </p>
-                )}
-              </div>
-            )}
-            {billingRecipients.length > 0 && (
-              <FormField label="Bill to">
-                <select
-                  className="input"
-                  value={genRecipientId}
-                  onChange={(e) => {
-                    setGenRecipientId(e.target.value);
-                    setGenStartNum(nextInvoiceNum(e.target.value));
-                  }}
-                >
-                  <option value="">No recipient selected</option>
-                  {billingRecipients
-                    .filter((r) => r.active)
-                    .map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name}
-                        {r.isDefault ? " (default)" : ""}
-                      </option>
-                    ))}
-                </select>
-              </FormField>
-            )}
-            <FormGrid cols={2}>
-              <FormField label="Month">
-                <MonthPicker
-                  month={genMonth}
-                  year={genYear}
-                  onChange={(m, y) => {
-                    setGenMonth(m);
-                    setGenYear(y);
-                    if (genFocusId) setGenRate(rateFor(genFocusId, m, y));
-                    const { days, bandDays } = buildPreFill(m, y, genFocusId);
-                    setGenDays(days);
-                    setGenBandDays(bandDays);
-                    setGenCover({});
-                  }}
-                />
-              </FormField>
-              <FormField label="Invoice date">
-                <input
-                  className="input"
-                  type="date"
-                  value={genDate}
-                  onChange={(e) => setGenDate(e.target.value)}
-                />
-              </FormField>
-            </FormGrid>
-
-            <FormField
-              label="Starting invoice number"
-              hint="Each route gets the next number automatically"
-            >
-              <input
-                className="input font-mono w-40"
-                value={genStartNum}
-                onChange={(e) => setGenStartNum(e.target.value)}
-                placeholder="1433"
-              />
-              {genClashes.length > 0 && (
-                <p className="text-xs text-amber-700 dark:text-amber-400 mt-1">
-                  ⚠ {genClashes.map((n) => `#${n}`).join(", ")}{" "}
-                  {genClashes.length === 1 ? "is" : "are"} already used. Next
-                  free number: {nextInvoiceNum(genRecipientId)} ·{" "}
-                  <button
-                    type="button"
-                    className="font-medium underline underline-offset-2 py-1"
-                    onClick={() =>
-                      setGenStartNum(nextInvoiceNum(genRecipientId))
-                    }
-                  >
-                    Use it
-                  </button>
-                </p>
-              )}
-            </FormField>
-
-            <div className="pt-1 border-t border-gray-100 dark:border-gray-700">
-              <p className="label mb-3">
-                {genFocusRoute
-                  ? "Days worked"
-                  : "Active routes — enter days worked"}
-              </p>
-              {genRoutes.length === 0 ? (
-                <p className="text-sm text-gray-400 dark:text-gray-500">
-                  No active routes. Add routes first.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {genRoutes.map((r) => (
-                    <div
-                      key={r.id}
-                      className="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg space-y-2"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <p className="text-sm font-medium text-gray-900 dark:text-gray-100">
-                            Route {cleanNum(r.number)} — {r.name}
-                          </p>
-                          <p className="muted">PO: {r.poNumber || "—"}</p>
-                          {(() => {
-                            // Pre-invoice check: attendance against schedule
-                            const c = preInvoiceCheck({
-                              route: r,
-                              attendance,
-                              holidays,
-                              month: genMonth,
-                              year: genYear,
-                            });
-                            const days = Number(genDays[r.id]) || 0;
-                            const noBands = !r.rateBands?.length;
-                            // Next month's days added on purpose aren't a mismatch
-                            const differs =
-                              noBands &&
-                              days > 0 &&
-                              days - (genCover[r.id] || 0) !== c.run;
-                            // The route ends next month: offer its days up
-                            // to the last run day on this invoice
-                            const nx = nextMonthOf(genMonth, genYear);
-                            const nxKey = `${nx.year}-${String(nx.month + 1).padStart(2, "0")}`;
-                            const coverN = r.lastRunDay?.startsWith(nxKey)
-                              ? coveredDays({
-                                  route: r,
-                                  attendance,
-                                  holidays,
-                                  ...nx,
-                                })
-                              : 0;
-                            return (
-                              <div className="text-xs mt-1 space-y-0.5">
-                                <p className="text-gray-500 dark:text-gray-400">
-                                  Schedule {c.expected} · attendance {c.run} run
-                                  {c.noRun ? ` · ${c.noRun} no-run` : ""}
-                                </p>
-                                {differs && (
-                                  <p className="text-red-600 dark:text-red-400">
-                                    ⚠ Invoicing {days} days — attendance has{" "}
-                                    {c.run}
-                                  </p>
-                                )}
-                                {c.issues.map((i) => (
-                                  <p
-                                    key={i.kind}
-                                    className="text-amber-700 dark:text-amber-400"
-                                  >
-                                    ⚠ {i.text}
-                                  </p>
-                                ))}
-                                {coverN > 0 && (
-                                  <label className="flex items-start gap-2 mt-1 p-2 rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-200 cursor-pointer">
-                                    <input
-                                      type="checkbox"
-                                      className="mt-0.5"
-                                      checked={!!genCover[r.id]}
-                                      onChange={(e) => {
-                                        const on = e.target.checked;
-                                        const add = on ? coverN : 0;
-                                        const was = genCover[r.id] || 0;
-                                        setGenDays((p) => ({
-                                          ...p,
-                                          [r.id]: String(
-                                            Math.max(
-                                              0,
-                                              (Number(p[r.id]) || 0) -
-                                                was +
-                                                add,
-                                            ),
-                                          ),
-                                        }));
-                                        setGenCover((p) => ({
-                                          ...p,
-                                          [r.id]: add,
-                                        }));
-                                      }}
-                                    />
-                                    <span>
-                                      Route ends on{" "}
-                                      {new Date(
-                                        r.lastRunDay.replace(/-/g, "/"),
-                                      ).toLocaleDateString("en-GB", {
-                                        day: "numeric",
-                                        month: "short",
-                                      })}
-                                      . Include 1–
-                                      {Number(r.lastRunDay.slice(8, 10))}{" "}
-                                      {MONTHS[nx.month].slice(0, 3)} ({coverN}{" "}
-                                      day{coverN !== 1 ? "s" : ""}) on this
-                                      invoice?
-                                    </span>
-                                  </label>
-                                )}
-                              </div>
-                            );
-                          })()}
-                        </div>
-                        {(!r.rateBands || r.rateBands.length === 0) && (
-                          <div className="space-y-1.5 w-full">
-                            <div className="flex items-center gap-3">
-                              <div className="text-right">
-                                <input
-                                  className="input w-20 text-center"
-                                  type="number"
-                                  min="0"
-                                  placeholder="Days"
-                                  value={genDays[r.id] || ""}
-                                  onChange={(e) =>
-                                    setGenDays((p) => ({
-                                      ...p,
-                                      [r.id]: e.target.value,
-                                    }))
-                                  }
-                                />
-                                {(() => {
-                                  const attDays = getAttendanceDays(
-                                    r.id,
-                                    genMonth,
-                                    genYear,
-                                  );
-                                  return attDays > 0 ? (
-                                    <p className="text-[10px] text-blue-600 dark:text-blue-400 mt-0.5">
-                                      📋 {attDays}d from register
-                                    </p>
-                                  ) : null;
-                                })()}
-                              </div>
-                              <span className="text-sm font-medium text-gray-700 dark:text-gray-300 w-24 text-right">
-                                {genDays[r.id]
-                                  ? fmt(Number(genDays[r.id]) * r.dailyRate)
-                                  : "—"}
-                              </span>
-                            </div>
-                            {/* Partial month note — shown when days look fewer than expected */}
-                            <input
-                              className="input text-xs py-1"
-                              value={genNotes[r.id] || ""}
-                              onChange={(e) =>
-                                setGenNotes((p) => ({
-                                  ...p,
-                                  [r.id]: e.target.value,
-                                }))
-                              }
-                              placeholder="Note (optional) e.g. Route cancelled from 15th — 8 days only"
-                            />
-                          </div>
-                        )}
-                      </div>
-                      {r.rateBands?.length > 0 &&
-                        (() => {
-                          const additiveBands = r.rateBands.filter(
-                            (b) => b.isAdditive,
-                          );
-                          const replacementBands = r.rateBands.filter(
-                            (b) => !b.isAdditive,
-                          );
-                          const allAdditive =
-                            replacementBands.length === 0 &&
-                            additiveBands.length > 0;
-                          const hasDatedReplacement = replacementBands.some(
-                            (b) => b.effectiveFrom,
-                          );
-                          const datedBand = replacementBands.find(
-                            (b) => b.effectiveFrom,
-                          );
-                          return (
-                            <div className="space-y-1.5 pt-1">
-                              {(allAdditive || replacementBands.length > 0) && (
-                                <div className="flex items-center gap-3">
-                                  <span className="text-xs text-gray-600 dark:text-gray-400 flex-1">
-                                    {hasDatedReplacement
-                                      ? `Before ${new Date(datedBand.effectiveFrom).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} (${fmt(r.dailyRate)}/day)`
-                                      : `Standard run (${fmt(r.dailyRate)}/day)`}
-                                  </span>
-                                  <div className="text-right">
-                                    <input
-                                      className="input w-20 text-center"
-                                      type="number"
-                                      min="0"
-                                      placeholder="Days"
-                                      value={genDays[r.id] || ""}
-                                      onChange={(e) =>
-                                        setGenDays((p) => ({
-                                          ...p,
-                                          [r.id]: e.target.value,
-                                        }))
-                                      }
-                                    />
-                                    {(() => {
-                                      const attDays = getAttendanceDays(
-                                        r.id,
-                                        genMonth,
-                                        genYear,
-                                      );
-                                      return attDays > 0 ? (
-                                        <p className="text-[10px] text-blue-600 dark:text-blue-400 mt-0.5">
-                                          📋 {attDays}d from register
-                                        </p>
-                                      ) : null;
-                                    })()}
-                                  </div>
-                                  <span className="text-sm font-medium text-gray-700 dark:text-gray-300 w-24 text-right">
-                                    {genDays[r.id]
-                                      ? fmt(Number(genDays[r.id]) * r.dailyRate)
-                                      : "—"}
-                                  </span>
-                                </div>
-                              )}
-                              {/* All rate bands */}
-                              {r.rateBands.map((b) => (
-                                <div
-                                  key={b.id}
-                                  className="flex items-center gap-3"
-                                >
-                                  <span
-                                    className={`text-xs flex-1 truncate ${b.isAdditive ? "text-green-600 dark:text-green-400" : "text-gray-600 dark:text-gray-400"}`}
-                                  >
-                                    {b.isAdditive ? "+ " : ""}
-                                    {b.description}
-                                    {b.isAdditive && (
-                                      <span className="ml-1 text-[10px] bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 px-1 rounded">
-                                        add-on
-                                      </span>
-                                    )}
-                                  </span>
-                                  <span className="text-xs text-gray-500 dark:text-gray-400 w-20 text-right">
-                                    {fmt(b.wsccRate)}/day
-                                  </span>
-                                  <input
-                                    className="input w-20 text-center"
-                                    type="number"
-                                    min="0"
-                                    placeholder="Days"
-                                    value={genBandDays[r.id]?.[b.id] || ""}
-                                    onChange={(e) =>
-                                      setGenBandDays((p) => ({
-                                        ...p,
-                                        [r.id]: {
-                                          ...(p[r.id] || {}),
-                                          [b.id]: e.target.value,
-                                        },
-                                      }))
-                                    }
-                                  />
-                                  <span className="text-sm font-medium text-gray-700 dark:text-gray-300 w-24 text-right">
-                                    {genBandDays[r.id]?.[b.id]
-                                      ? fmt(
-                                          Number(genBandDays[r.id][b.id]) *
-                                            Number(b.wsccRate),
-                                        )
-                                      : "—"}
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                          );
-                        })()}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-          <ModalFooter>
-            <button
-              className="btn-secondary"
-              onClick={() => setShowGen(false)}
-              disabled={generating}
-            >
-              Cancel
-            </button>
-            <button
-              className="btn-primary"
-              disabled={
-                generating ||
-                !genStartNum ||
-                genRoutes.filter(
-                  (r) =>
-                    genDays[r.id] ||
-                    Object.keys(genBandDays[r.id] || {}).length > 0,
-                ).length === 0
-              }
-              onClick={async () => {
-                const toGenerate = genRoutes.filter(
-                  (r) =>
-                    genDays[r.id] ||
-                    Object.keys(genBandDays[r.id] || {}).length > 0,
-                );
-                const newInvoices = [];
-
-                toGenerate.forEach((r, i) => {
-                  const invNumber = String(parseInt(genStartNum) + i);
-                  const vatRate = Number(settings?.vatRate || 20);
-                  const bands = genBandDays[r.id] || {};
-                  const usesBands =
-                    r.rateBands?.length > 0 && Object.keys(bands).length > 0;
-
-                  let netTotal, daysWorked, unitPrice;
-                  if (usesBands) {
-                    const allAdditive = r.rateBands.every((b) => b.isAdditive);
-                    const hasDatedReplacement = r.rateBands.some(
-                      (b) => !b.isAdditive && b.effectiveFrom,
-                    );
-                    const stdDays = Number(genDays[r.id] || 0);
-                    const stdAmount = stdDays * Number(r.dailyRate);
-                    // Band amounts
-                    const bandAmount = r.rateBands
-                      .filter((b) => bands[b.id] && Number(bands[b.id]) > 0)
-                      .reduce(
-                        (s, b) =>
-                          s +
-                          Math.round(
-                            Number(bands[b.id]) * Number(b.wsccRate) * 100,
-                          ) /
-                            100,
-                        0,
-                      );
-                    // Additive bands are extra charges on the same days
-                    const bandDays = r.rateBands
-                      .filter((b) => !b.isAdditive)
-                      .reduce((s, b) => s + (Number(bands[b.id]) || 0), 0);
-                    daysWorked = stdDays + bandDays;
-                    // PA days, at a band's own PA rate where it has one
-                    const paAmount = paLines({
-                      route: r,
-                      bands,
-                      standardDays: stdDays,
-                      daysWorked,
-                    }).reduce((s, l) => s + l.amount, 0);
-                    netTotal =
-                      Math.round((stdAmount + bandAmount + paAmount) * 100) /
-                      100;
-                    unitPrice = daysWorked > 0 ? netTotal / daysWorked : 0;
-                  } else {
-                    daysWorked = Number(genDays[r.id] || 0);
-                    unitPrice = Number(r.dailyRate);
-                    const paAmount = paLines({
-                      route: r,
-                      bands: {},
-                      standardDays: 0,
-                      daysWorked,
-                    }).reduce((s, l) => s + l.amount, 0);
-                    netTotal =
-                      Math.round(daysWorked * unitPrice * 100) / 100 + paAmount;
-                  }
-                  const vat =
-                    Math.round(netTotal * (vatRate / 100) * 100) / 100;
-                  const total = Math.round((netTotal + vat) * 100) / 100;
-
-                  // Generate the PDF
-                  // generateInvoicePDF({
-                  //   invoiceNumber: invNumber,
-                  //   route: r,
-                  //   settings,
-                  //   daysWorked,
-                  //   invoiceDate: new Date(genDate).toLocaleDateString("en-GB"),
-                  //   month: genMonth,
-                  //   year: genYear,
-                  //   bands,
-                  //   notes: genNotes[r.id] || "",
-                  //   standardDays: Number(genDays[r.id] || 0),
-                  // });
-
-                  // Build invoice record
-                  newInvoices.push({
-                    id: uid(),
-                    invoiceNumber: invNumber,
-                    poNumber: r.poNumber || "",
-                    invoiceDate: genDate,
-                    month: genMonth,
-                    year: genYear,
-                    routeNumber: r.number,
-                    routeName: r.name,
-                    daysWorked,
-                    unitPrice: Math.round(unitPrice * 100) / 100,
-                    lines: buildLines({
-                      route: r,
-                      bands,
-                      notes: genNotes[r.id] || "",
-                      standardDays: Number(genDays[r.id] || 0),
-                      daysWorked,
-                    }),
-                    netTotal,
-                    vat,
-                    total,
-                    status: "unpaid",
-                    paidAmount: 0,
-                    fileName: "",
-                    // Marked when next month's days were added (route ending)
-                    notes: genCover[r.id]
-                      ? withCovers(
-                          genNotes[r.id] || "",
-                          nextMonthOf(genMonth, genYear),
-                        )
-                      : genNotes[r.id] || "",
-                    isRevised: false,
-                    revisedBy: null,
-                    revisionNote: "",
-                    originalInvoiceId: null,
-                    remittanceId: null,
-                    clientId: genRecipientId || null,
-                    createdAt: Date.now(),
-                  });
-                });
-
-                // Check for duplicates
-                const existing = new Set(invoices.map((x) => x.invoiceNumber));
-                const duplicates = newInvoices.filter((x) =>
-                  existing.has(x.invoiceNumber),
-                );
-                const fresh = newInvoices.filter(
-                  (x) => !existing.has(x.invoiceNumber),
-                );
-
-                if (duplicates.length > 0) {
-                  const nums = duplicates
-                    .map((x) => `#${x.invoiceNumber}`)
-                    .join(", ");
-                  const proceed = await showConfirm({
-                    title: `${duplicates.length} duplicate invoice${duplicates.length !== 1 ? "s" : ""} found`,
-                    message: `${nums} already exist and will be skipped. Generate ${fresh.length} new invoice${fresh.length !== 1 ? "s" : ""}?`,
-                    type: "warning",
-                    confirmLabel: "Generate new ones",
-                  });
-                  if (!proceed) return;
-                }
-
-                if (fresh.length === 0) {
-                  toast.info(
-                    "All invoices already exist — nothing to generate.",
-                  );
-                  return;
-                }
-
-                setGenerating(true);
-                try {
-                  const zip = new JSZip();
-                  const folder = zip.folder(
-                    `Invoices-${MONTHS[genMonth]}-${genYear}`,
-                  );
-                  for (const inv of fresh) {
-                    const blob = generateInvoicePDFBlob({
-                      invoiceNumber: inv.invoiceNumber,
-                      // genRoutes carries any rate typed in single-route mode
-                      route: genRoutes.find(
-                        (r) => r.number === inv.routeNumber,
-                      ),
-                      settings,
-                      daysWorked: inv.daysWorked,
-                      invoiceDate: new Date(genDate).toLocaleDateString(
-                        "en-GB",
-                      ),
-                      month: genMonth,
-                      year: genYear,
-                      bands:
-                        genBandDays[
-                          routes.find((r) => r.number === inv.routeNumber)?.id
-                        ] || {},
-                      notes: inv.notes || "",
-                      standardDays: Number(
-                        genDays[
-                          routes.find((r) => r.number === inv.routeNumber)?.id
-                        ] || 0,
-                      ),
-                      recipient:
-                        billingRecipients.find(
-                          (r) => r.id === genRecipientId,
-                        ) || null,
-                    });
-                    folder.file(
-                      `INV-${inv.invoiceNumber}-R${cleanNum(inv.routeNumber)}-${genYear}-${String(genMonth + 1).padStart(2, "0")}.pdf`,
-                      blob,
-                    );
-                  }
-                  const zipBlob = await zip.generateAsync({ type: "blob" });
-                  const url = URL.createObjectURL(zipBlob);
-                  const a = document.createElement("a");
-                  a.href = url;
-                  a.download = `Invoices-${MONTHS[genMonth]}-${genYear}.zip`;
-                  document.body.appendChild(a);
-                  a.click();
-                  document.body.removeChild(a);
-                  URL.revokeObjectURL(url);
-                  // Payments that arrived before the invoice count now
-                  setInvoices([
-                    ...invoices,
-                    ...withWaitingPayments(fresh, invoices, remittances)
-                      .invoices,
-                  ]);
-                  // Months that were on hold for these routes are now invoiced
-                  const releasedHolds = invoiceHolds.filter(
-                    (h) =>
-                      h.status === "on_hold" &&
-                      h.month === genMonth &&
-                      h.year === genYear &&
-                      fresh.some(
-                        (inv) =>
-                          cleanNum(inv.routeNumber) === cleanNum(h.routeNumber),
-                      ),
-                  );
-                  if (releasedHolds.length) {
-                    await setInvoiceHolds(
-                      invoiceHolds.map((h) => {
-                        if (!releasedHolds.includes(h)) return h;
-                        const inv = fresh.find(
-                          (x) =>
-                            cleanNum(x.routeNumber) === cleanNum(h.routeNumber),
-                        );
-                        return {
-                          ...h,
-                          status: "released",
-                          releasedAt: Date.now(),
-                          invoiceId: inv?.id || null,
-                        };
-                      }),
-                      {
-                        action: "update",
-                        id: releasedHolds[0].id,
-                        label: `Hold released — invoiced: ${releasedHolds
-                          .map(
-                            (h) =>
-                              `Route ${cleanNum(h.routeNumber)} · ${MONTHS[h.month]} ${h.year}`,
-                          )
-                          .join(", ")}`,
-                      },
-                    );
-                  }
-                  // Update recipient's lastInvoiceNumber
-                  if (genRecipientId && fresh.length > 0) {
-                    const maxNum = Math.max(
-                      ...fresh.map((inv) => parseInt(inv.invoiceNumber) || 0),
-                    );
-                    if (maxNum > 0) {
-                      await setBillingRecipients(
-                        billingRecipients.map((r) =>
-                          r.id === genRecipientId
-                            ? {
-                                ...r,
-                                lastInvoiceNumber: Math.max(
-                                  r.lastInvoiceNumber || 0,
-                                  maxNum,
-                                ),
-                              }
-                            : r,
-                        ),
-                      );
-                    }
-                  }
-                  toast.success(
-                    `${fresh.length} invoice${fresh.length !== 1 ? "s" : ""} generated — ZIP downloading.`,
-                  );
-                  setShowGen(false);
-                } finally {
-                  setGenerating(false);
-                }
-              }}
-            >
-              {generating
-                ? "Generating…"
-                : `Generate ${
-                    routes.filter(
-                      (r) =>
-                        r.active &&
-                        !r.suspended &&
-                        (genDays[r.id] ||
-                          Object.keys(genBandDays[r.id] || {}).length > 0),
-                    ).length || ""
-                  } PDF${
-                    routes.filter(
-                      (r) =>
-                        r.active &&
-                        !r.suspended &&
-                        (genDays[r.id] ||
-                          Object.keys(genBandDays[r.id] || {}).length > 0),
-                    ).length !== 1
-                      ? "s"
-                      : ""
-                  } → ZIP`}
-            </button>
-          </ModalFooter>
-        </Modal>
+      {gen && (
+        <GenerateInvoices
+          start={gen.routeId ? gen : null}
+          onClose={() => setGen(null)}
+          onViewInvoice={(inv) => {
+            setGen(null);
+            viewInvoice(inv);
+          }}
+        />
       )}
 
       {showModal && (
@@ -2954,7 +2009,7 @@ export default function Invoices() {
                 parseFloat(creditForm.amount) > 0 &&
                 (() => {
                   const amount = parseFloat(creditForm.amount);
-                  const vatRate = Number(settings?.vatRate || 20);
+                  const vatRate = vatRateOf(settings);
                   const net =
                     Math.round((amount / (1 + vatRate / 100)) * 100) / 100;
                   const vat = Math.round((amount - net) * 100) / 100;
