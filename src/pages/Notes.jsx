@@ -4,8 +4,9 @@ import { useApp } from "../context/AppContext";
 import { useAuth } from "../context/AuthContext";
 import { useNotes } from "../context/NotesContext";
 import PageHeader from "../components/PageHeader";
+import MonthPicker from "../components/MonthPicker";
 import EmptyState from "../components/EmptyState";
-import { MONTHS, YEARS, currentMonth, currentYear } from "../lib/utils";
+import { currentMonth, currentYear } from "../lib/utils";
 import {
   NOTE_CATEGORIES,
   LINK_TYPES,
@@ -250,30 +251,14 @@ export default function Notes() {
           </div>
           {period === "month" && (
             <div className="flex gap-2">
-              <select
-                className="input flex-1 sm:flex-none sm:w-40"
-                value={month}
-                onChange={(e) => setMonth(Number(e.target.value))}
-                aria-label="Which month"
-              >
-                {MONTHS.map((m, i) => (
-                  <option key={m} value={i}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-              <select
-                className="input w-28"
-                value={year}
-                onChange={(e) => setYear(Number(e.target.value))}
-                aria-label="Which year"
-              >
-                {YEARS.map((y) => (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                ))}
-              </select>
+              <MonthPicker
+                month={month}
+                year={year}
+                onChange={(m, y) => {
+                  setMonth(m);
+                  setYear(y);
+                }}
+              />
               <p className="hidden sm:block self-center text-xs text-gray-500 dark:text-gray-400">
                 Includes notes pinned across this month.
               </p>

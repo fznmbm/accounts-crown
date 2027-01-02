@@ -2,12 +2,12 @@ import { useState } from "react";
 import { useApp } from "../context/AppContext";
 import { useFeature } from "../context/LicenceContext";
 import PageHeader from "../components/PageHeader";
+import MonthPicker from "../components/MonthPicker";
 import CustomiseDashboard from "../components/dashboard/CustomiseDashboard";
 import { SECTIONS } from "../components/dashboard/registry";
 import { useDashboardLayout } from "../lib/dashboardLayout";
 import {
   MONTHS,
-  YEARS,
   currentMonth,
   currentYear,
   isBeforeBooks,
@@ -104,36 +104,16 @@ export default function Dashboard() {
         }
         actions={
           <div className="flex flex-wrap gap-2">
-            <select
-              className="input w-36"
-              value={month}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                setMonth(v);
-                localStorage.setItem("dash_month", v);
+            <MonthPicker
+              month={month}
+              year={year}
+              onChange={(m, y) => {
+                setMonth(m);
+                setYear(y);
+                localStorage.setItem("dash_month", m);
+                localStorage.setItem("dash_year", y);
               }}
-            >
-              {MONTHS.map((m, i) => (
-                <option key={i} value={i}>
-                  {m}
-                </option>
-              ))}
-            </select>
-            <select
-              className="input w-24"
-              value={year}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                setYear(v);
-                localStorage.setItem("dash_year", v);
-              }}
-            >
-              {YEARS.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
+            />
             <button
               className="btn-ghost text-sm"
               onClick={() => setCustomising(true)}

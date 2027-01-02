@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { useApp } from "../context/AppContext";
 import { useConfirm } from "../context/ConfirmContext";
 import PageHeader from "../components/PageHeader";
+import MonthPicker from "../components/MonthPicker";
 import Modal, { FormField, FormGrid, ModalFooter } from "../components/Modal";
 import { uid, fmt, MONTHS, MONTHS_SHORT } from "../lib/utils";
 import { accountsSettings, financialYear } from "../lib/accounts";
@@ -629,26 +630,13 @@ export default function PayrollHmrc() {
                 />
               </FormField>
               <FormField label="Pay month">
-                <div className="flex gap-2">
-                  <select
-                    className="input"
-                    value={runForm.month}
-                    onChange={rf("month")}
-                  >
-                    {MONTHS.map((m, i) => (
-                      <option key={m} value={i}>
-                        {m}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    className="input w-24"
-                    type="number"
-                    inputMode="numeric"
-                    value={runForm.year}
-                    onChange={rf("year")}
-                  />
-                </div>
+                <MonthPicker
+                  month={runForm.month}
+                  year={runForm.year}
+                  onChange={(month, year) =>
+                    setRunForm((p) => ({ ...p, month, year }))
+                  }
+                />
               </FormField>
               <FormField
                 label="Pay date (optional)"

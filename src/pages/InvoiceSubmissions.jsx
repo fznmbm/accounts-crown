@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import { useApp } from "../context/AppContext";
 import PageHeader from "../components/PageHeader";
+import MonthPicker from "../components/MonthPicker";
 import Modal, { FormField, ModalFooter } from "../components/Modal";
 import EmptyState from "../components/EmptyState";
 import {
@@ -8,7 +9,6 @@ import {
   fmt,
   MONTHS,
   MONTHS_SHORT,
-  YEARS,
   currentMonth,
   currentYear,
   safeForHtml,
@@ -658,36 +658,16 @@ export default function InvoiceSubmissions() {
         subtitle="Review driver invoice submissions from the staff portal"
         actions={
           <div className="flex gap-2 flex-wrap">
-            <select
-              className="input w-36"
-              value={monthF}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                setMonthF(v);
-                localStorage.setItem("sub_month", v);
+            <MonthPicker
+              month={monthF}
+              year={yearF}
+              onChange={(m, y) => {
+                setMonthF(m);
+                setYearF(y);
+                localStorage.setItem("sub_month", m);
+                localStorage.setItem("sub_year", y);
               }}
-            >
-              {MONTHS.map((m, i) => (
-                <option key={i} value={i}>
-                  {m}
-                </option>
-              ))}
-            </select>
-            <select
-              className="input w-24"
-              value={yearF}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                setYearF(v);
-                localStorage.setItem("sub_year", v);
-              }}
-            >
-              {YEARS.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
+            />
             {tab === "submissions" &&
               [
                 "all",

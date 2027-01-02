@@ -7,8 +7,9 @@ import { toast } from "sonner";
 import { useApp } from "../context/AppContext";
 import { useConfirm } from "../context/ConfirmContext";
 import Modal, { FormField, FormGrid, ModalFooter } from "./Modal";
+import MonthPicker from "./MonthPicker";
 import EmptyState from "./EmptyState";
-import { uid, fmt, fmtD, MONTHS, MONTHS_SHORT, YEARS } from "../lib/utils";
+import { uid, fmt, fmtD, MONTHS_SHORT } from "../lib/utils";
 
 export const CHARGE_CATEGORIES = [
   { value: "training", label: "Training" },
@@ -570,37 +571,18 @@ export default function DeductionsPanel() {
                 </FormField>
               )}
             </FormGrid>
-            <FormGrid cols={2}>
-              <FormField
-                label={editing ? "Comes off pay for" : "Starting from pay for"}
-                hint="The work month whose pay it is taken from"
-              >
-                <select
-                  className="input"
-                  value={form.deductMonth}
-                  onChange={f("deductMonth")}
-                >
-                  {MONTHS.map((m, i) => (
-                    <option key={i} value={i}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
-              <FormField label="Year">
-                <select
-                  className="input"
-                  value={form.deductYear}
-                  onChange={f("deductYear")}
-                >
-                  {YEARS.map((y) => (
-                    <option key={y} value={y}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
-            </FormGrid>
+            <FormField
+              label={editing ? "Comes off pay for" : "Starting from pay for"}
+              hint="The work month whose pay it is taken from"
+            >
+              <MonthPicker
+                month={form.deductMonth}
+                year={form.deductYear}
+                onChange={(deductMonth, deductYear) =>
+                  setForm((p) => ({ ...p, deductMonth, deductYear }))
+                }
+              />
+            </FormField>
 
             {!editing && plan.length > 1 && (
               <div className="rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 p-3 text-sm">

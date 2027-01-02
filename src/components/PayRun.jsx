@@ -8,15 +8,14 @@ import MetricCard from "./MetricCard";
 import EmptyState from "./EmptyState";
 import NotesBanner from "./NotesBanner";
 import MarkPaid from "./MarkPaid";
+import MonthPicker from "./MonthPicker";
 import SendSlips from "./SendSlips";
 import { getPayables } from "../lib/monthStatus";
 import { categoryLabel } from "./DeductionsPanel";
 import {
   fmt,
   fmtD,
-  MONTHS,
   MONTHS_SHORT,
-  YEARS,
   currentMonth,
   currentYear,
 } from "../lib/utils";
@@ -197,36 +196,17 @@ export default function PayRun({ onPay, routesFor }) {
         <span className="text-sm text-gray-500 dark:text-gray-400">
           Work month
         </span>
-        <select
-          className="input w-36"
-          value={month}
-          onChange={(e) => {
-            setMonth(Number(e.target.value));
+        <MonthPicker
+          month={month}
+          year={year}
+          onChange={(m, y) => {
+            setMonth(m);
+            setYear(y);
             setTicked([]);
-            store("payrun_month", e.target.value);
+            store("payrun_month", String(m));
+            store("payrun_year", String(y));
           }}
-        >
-          {MONTHS.map((m, i) => (
-            <option key={i} value={i}>
-              {m}
-            </option>
-          ))}
-        </select>
-        <select
-          className="input w-28"
-          value={year}
-          onChange={(e) => {
-            setYear(Number(e.target.value));
-            setTicked([]);
-            store("payrun_year", e.target.value);
-          }}
-        >
-          {YEARS.map((y) => (
-            <option key={y} value={y}>
-              {y}
-            </option>
-          ))}
-        </select>
+        />
         <label className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400 cursor-pointer ml-auto">
           <input
             type="checkbox"

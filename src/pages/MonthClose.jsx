@@ -6,7 +6,8 @@ import { useAuth } from "../context/AuthContext";
 import Modal, { FormField, ModalFooter } from "../components/Modal";
 import { useNotes, useNoteContext } from "../context/NotesContext";
 import PageHeader from "../components/PageHeader";
-import { MONTHS, YEARS, fmt, uid, clientLabelOf } from "../lib/utils";
+import MonthPicker from "../components/MonthPicker";
+import { MONTHS, fmt, uid, clientLabelOf } from "../lib/utils";
 import { getMonthClose, getOpenMonths } from "../lib/monthClose";
 import { saveBookings } from "../lib/savedBookings";
 import { scopeLabel, pk } from "../lib/notes";
@@ -99,10 +100,6 @@ export default function MonthClose() {
     } catch {
       /* private mode */
     }
-  };
-  const step = (delta) => {
-    const d = new Date(period.year, period.month + delta, 1);
-    pick(d.getMonth(), d.getFullYear());
   };
   const [showInfo, setShowInfo] = useState(true);
   // Which step cards have their details open
@@ -262,48 +259,11 @@ export default function MonthClose() {
             : `${mc.label} · ${mc.outstanding} to sort out`
         }
         actions={
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              className="btn-secondary px-3"
-              onClick={() => step(-1)}
-              aria-label="Previous month"
-            >
-              ‹
-            </button>
-            <select
-              className="input w-auto"
-              value={period.month}
-              onChange={(e) => pick(e.target.value, period.year)}
-              aria-label="Month"
-            >
-              {MONTHS.map((m, i) => (
-                <option key={m} value={i}>
-                  {m}
-                </option>
-              ))}
-            </select>
-            <select
-              className="input w-24"
-              value={period.year}
-              onChange={(e) => pick(period.month, e.target.value)}
-              aria-label="Year"
-            >
-              {YEARS.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="btn-secondary px-3"
-              onClick={() => step(1)}
-              aria-label="Next month"
-            >
-              ›
-            </button>
-          </div>
+          <MonthPicker
+            month={period.month}
+            year={period.year}
+            onChange={pick}
+          />
         }
       />
 

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useApp } from "../context/AppContext";
 import PageHeader from "../components/PageHeader";
+import MonthPicker from "../components/MonthPicker";
 import Modal, { FormField, FormGrid, ModalFooter } from "../components/Modal";
 import Badge from "../components/Badge";
 import EmptyState from "../components/EmptyState";
@@ -14,7 +15,6 @@ import {
   fmt,
   MONTHS,
   MONTHS_SHORT,
-  YEARS,
   currentMonth,
   currentYear,
   cleanNum,
@@ -1506,33 +1506,16 @@ export default function Invoices() {
                 </option>
               ))}
             </select>
-            <select
-              className="input flex-1 min-w-[8.5rem] sm:flex-none sm:w-36"
-              value={monthF}
-              onChange={(e) => setMonthF(e.target.value)}
-            >
-              <option value="all">All months</option>
-              {MONTHS.map((m, i) => (
-                <option key={i} value={i}>
-                  {m}
-                </option>
-              ))}
-            </select>
-            <select
-              className="input flex-1 min-w-[7rem] sm:flex-none sm:w-28"
-              value={yearF}
-              onChange={(e) => {
-                setYearF(e.target.value);
-                localStorage.setItem("invoices_year", e.target.value);
+            <MonthPicker
+              allowAll="years"
+              month={monthF}
+              year={yearF}
+              onChange={(m, y) => {
+                setMonthF(m);
+                setYearF(y);
+                localStorage.setItem("invoices_year", y);
               }}
-            >
-              <option value="all">All years</option>
-              {YEARS.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
+            />
             <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400 cursor-pointer">
               <input
                 type="checkbox"
@@ -1865,57 +1848,21 @@ export default function Invoices() {
                 </select>
               </FormField>
             )}
-            <FormGrid cols={3}>
+            <FormGrid cols={2}>
               <FormField label="Month">
-                <select
-                  className="input"
-                  value={genMonth}
-                  onChange={(e) => {
-                    const m = Number(e.target.value);
+                <MonthPicker
+                  month={genMonth}
+                  year={genYear}
+                  onChange={(m, y) => {
                     setGenMonth(m);
-                    if (genFocusId) setGenRate(rateFor(genFocusId, m, genYear));
-                    const { days, bandDays } = buildPreFill(
-                      m,
-                      genYear,
-                      genFocusId,
-                    );
-                    setGenDays(days);
-                    setGenBandDays(bandDays);
-                    setGenCover({});
-                  }}
-                >
-                  {MONTHS.map((m, i) => (
-                    <option key={i} value={i}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
-              <FormField label="Year">
-                <select
-                  className="input"
-                  value={genYear}
-                  onChange={(e) => {
-                    const y = Number(e.target.value);
                     setGenYear(y);
-                    if (genFocusId)
-                      setGenRate(rateFor(genFocusId, genMonth, y));
-                    const { days, bandDays } = buildPreFill(
-                      genMonth,
-                      y,
-                      genFocusId,
-                    );
+                    if (genFocusId) setGenRate(rateFor(genFocusId, m, y));
+                    const { days, bandDays } = buildPreFill(m, y, genFocusId);
                     setGenDays(days);
                     setGenBandDays(bandDays);
                     setGenCover({});
                   }}
-                >
-                  {YEARS.map((y) => (
-                    <option key={y} value={y}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
+                />
               </FormField>
               <FormField label="Invoice date">
                 <input
@@ -2621,34 +2568,15 @@ export default function Invoices() {
                 />
               </FormField>
             </FormGrid>
-            <FormGrid cols={2}>
-              <FormField label="Month">
-                <select
-                  className="input"
-                  value={form.month}
-                  onChange={f("month")}
-                >
-                  {MONTHS.map((m, i) => (
-                    <option key={i} value={i}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
-              <FormField label="Year">
-                <select
-                  className="input"
-                  value={form.year}
-                  onChange={f("year")}
-                >
-                  {YEARS.map((y) => (
-                    <option key={y} value={y}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
-            </FormGrid>
+            <FormField label="Month">
+              <MonthPicker
+                month={form.month}
+                year={form.year}
+                onChange={(month, year) =>
+                  setForm((p) => ({ ...p, month, year }))
+                }
+              />
+            </FormField>
             <FormGrid cols={3}>
               <FormField
                 label="Days worked"

@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { supabase } from "../lib/supabase";
 import { CONFIG } from "../config";
+import MonthPicker from "../components/MonthPicker";
 //import { getOwnerUserId } from "../lib/getOwnerUserId";
 
 const uid = () => `${Date.now()}_${Math.random().toString(36).substr(2, 7)}`;
@@ -779,29 +780,9 @@ export default function StaffPortal() {
           <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">
             Submitting invoice for
           </p>
-          <div className="flex gap-3">
-            <select
-              className={inp}
-              value={month}
-              onChange={(e) => changeMonth(Number(e.target.value), year)}
-            >
-              {MONTHS.map((m, i) => (
-                <option key={i} value={i}>
-                  {m}
-                </option>
-              ))}
-            </select>
-            <select
-              className={inp}
-              value={year}
-              onChange={(e) => changeMonth(month, Number(e.target.value))}
-            >
-              {[2024, 2025, 2026, 2027, 2028].map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
+          {/* This page is always dark */}
+          <div className="dark">
+            <MonthPicker month={month} year={year} onChange={changeMonth} />
           </div>
           {pendingMonth && (
             <div className="mt-3 p-3 bg-amber-900/30 border border-amber-700 rounded-lg text-sm text-amber-300">

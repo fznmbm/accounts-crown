@@ -4,14 +4,8 @@ import { useApp } from "../context/AppContext";
 import { useAuth } from "../context/AuthContext";
 import { useConfirm } from "../context/ConfirmContext";
 import Modal, { FormField, FormGrid, ModalFooter } from "./Modal";
-import {
-  MONTHS,
-  YEARS,
-  currentMonth,
-  currentYear,
-  cleanNum,
-  uid,
-} from "../lib/utils";
+import MonthPicker from "./MonthPicker";
+import { currentMonth, currentYear, cleanNum, uid } from "../lib/utils";
 import {
   NOTE_SCOPES,
   NOTE_CATEGORIES,
@@ -348,70 +342,24 @@ export default function NoteModal({ note = null, initial = {}, onClose }) {
         {form.scope !== "general" && (
           <FormGrid cols={2}>
             <FormField label={form.scope === "pinned" ? "From" : "Month"}>
-              <div className="flex gap-2">
-                <select
-                  className="input flex-1"
-                  value={form.month ?? ""}
-                  onChange={(e) => set("month", Number(e.target.value))}
-                >
-                  {MONTHS.map((m, i) => (
-                    <option key={m} value={i}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  className="input w-24"
-                  value={form.year ?? ""}
-                  onChange={(e) => set("year", Number(e.target.value))}
-                >
-                  {YEARS.map((y) => (
-                    <option key={y} value={y}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <MonthPicker
+                month={form.month}
+                year={form.year}
+                onChange={(month, year) =>
+                  setForm((f) => ({ ...f, month, year }))
+                }
+              />
             </FormField>
             {form.scope === "pinned" && (
               <FormField label="Until (optional)">
-                <div className="flex gap-2">
-                  <select
-                    className="input flex-1"
-                    value={form.endMonth ?? ""}
-                    onChange={(e) =>
-                      setForm((f) => ({
-                        ...f,
-                        endMonth:
-                          e.target.value === "" ? null : Number(e.target.value),
-                        endYear:
-                          e.target.value === ""
-                            ? null
-                            : (f.endYear ?? f.year ?? currentYear()),
-                      }))
-                    }
-                  >
-                    <option value="">Until resolved</option>
-                    {MONTHS.map((m, i) => (
-                      <option key={m} value={i}>
-                        {m}
-                      </option>
-                    ))}
-                  </select>
-                  {form.endMonth != null && (
-                    <select
-                      className="input w-24"
-                      value={form.endYear ?? ""}
-                      onChange={(e) => set("endYear", Number(e.target.value))}
-                    >
-                      {YEARS.map((y) => (
-                        <option key={y} value={y}>
-                          {y}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
+                <MonthPicker
+                  clearLabel="Until resolved"
+                  month={form.endMonth}
+                  year={form.endYear}
+                  onChange={(endMonth, endYear) =>
+                    setForm((f) => ({ ...f, endMonth, endYear }))
+                  }
+                />
               </FormField>
             )}
           </FormGrid>

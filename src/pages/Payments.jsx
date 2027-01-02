@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useApp } from "../context/AppContext";
 import PageHeader from "../components/PageHeader";
+import MonthPicker from "../components/MonthPicker";
 import Modal, { FormField, FormGrid, ModalFooter } from "../components/Modal";
 import Badge from "../components/Badge";
 import EmptyState from "../components/EmptyState";
@@ -19,7 +20,6 @@ import {
   fmtD,
   MONTHS,
   MONTHS_SHORT,
-  YEARS,
   currentMonth,
   currentYear,
   cleanNum,
@@ -521,33 +521,16 @@ export default function Payments() {
                 </option>
               ))}
             </select>
-            <select
-              className="input flex-1 sm:flex-none sm:w-36"
-              value={monthF}
-              onChange={(e) => setMonthF(e.target.value)}
-            >
-              <option value="all">All months</option>
-              {MONTHS.map((m, i) => (
-                <option key={i} value={i}>
-                  {m}
-                </option>
-              ))}
-            </select>
-            <select
-              className="input w-28"
-              value={yearF}
-              onChange={(e) => {
-                setYearF(e.target.value);
-                localStorage.setItem("pay_yearF", e.target.value);
+            <MonthPicker
+              allowAll="years"
+              month={monthF}
+              year={yearF}
+              onChange={(m, y) => {
+                setMonthF(m);
+                setYearF(y);
+                localStorage.setItem("pay_yearF", y);
               }}
-            >
-              <option value="all">All years</option>
-              {YEARS.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
+            />
             {filtered.length > 0 && (
               <div className="w-full sm:w-auto sm:ml-auto flex items-center justify-between sm:justify-start gap-4 text-sm">
                 <span className="text-gray-500 dark:text-gray-400">
@@ -916,14 +899,13 @@ export default function Payments() {
             </FormField>
             <FormGrid cols={2}>
               <FormField label="For month">
-                <select
-                  className="input"
-                  value={form.month}
-                  onChange={(e) => {
-                    const value = e.target.value;
+                <MonthPicker
+                  month={form.month}
+                  year={form.year}
+                  onChange={(month, year) => {
                     if (!editing) setAmountTouched(false);
                     setForm((p) => {
-                      const next = withRoutes({ ...p, month: value });
+                      const next = withRoutes({ ...p, month, year });
                       if (!editing)
                         next.chargeIds = dueChargeIds(
                           p.staffId,
@@ -935,41 +917,7 @@ export default function Payments() {
                       return withAmount(next, true);
                     });
                   }}
-                >
-                  {MONTHS.map((m, i) => (
-                    <option key={i} value={i}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
-              <FormField label="Year">
-                <select
-                  className="input"
-                  value={form.year}
-                  onChange={(e) => {
-                    const value = e.target.value;
-                    if (!editing) setAmountTouched(false);
-                    setForm((p) => {
-                      const next = withRoutes({ ...p, year: value });
-                      if (!editing)
-                        next.chargeIds = dueChargeIds(
-                          p.staffId,
-                          p.externalName,
-                          p.isExternal,
-                          next.month,
-                          next.year,
-                        );
-                      return withAmount(next, true);
-                    });
-                  }}
-                >
-                  {YEARS.map((y) => (
-                    <option key={y} value={y}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
+                />
               </FormField>
             </FormGrid>
             <FormField label="Reference">

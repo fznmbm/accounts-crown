@@ -2,6 +2,7 @@ import { useState, useMemo, useRef, useEffect, Fragment } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useApp } from "../context/AppContext";
 import PageHeader from "../components/PageHeader";
+import MonthPicker from "../components/MonthPicker";
 import Modal, { FormField, FormGrid, ModalFooter } from "../components/Modal";
 import EmptyState from "../components/EmptyState";
 import DayCell from "../components/DayCell";
@@ -2600,46 +2601,16 @@ export default function Attendance() {
         subtitle="Daily record of who drove, who attended, and whether each route ran"
         actions={
           <div className="flex flex-wrap gap-2">
-            {/* <select
-              className="input w-36"
-              value={month}
-              onChange={(e) => setMonth(Number(e.target.value))}
-            > */}
-            <select
-              className="input flex-1 min-w-[8.5rem] sm:flex-none sm:w-36"
-              value={month}
-              onChange={(e) => {
-                const val = Number(e.target.value);
-                setMonth(val);
-                localStorage.setItem("att_month", val);
+            <MonthPicker
+              month={month}
+              year={year}
+              onChange={(m, y) => {
+                setMonth(m);
+                setYear(y);
+                localStorage.setItem("att_month", m);
+                localStorage.setItem("att_year", y);
               }}
-            >
-              {MONTHS.map((m, i) => (
-                <option key={i} value={i}>
-                  {m}
-                </option>
-              ))}
-            </select>
-            {/* <select
-              className="input w-24"
-              value={year}
-              onChange={(e) => setYear(Number(e.target.value))}
-            > */}
-            <select
-              className="input w-24"
-              value={year}
-              onChange={(e) => {
-                const val = Number(e.target.value);
-                setYear(val);
-                localStorage.setItem("att_year", val);
-              }}
-            >
-              {YEARS.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
+            />
             {/* Phones: the month buttons fold away to leave room to mark */}
             <button
               className="btn-secondary text-sm sm:hidden"

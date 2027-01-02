@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import { useApp } from "../context/AppContext";
 import PageHeader from "../components/PageHeader";
+import MonthPicker from "../components/MonthPicker";
 import Modal, { FormField, FormGrid, ModalFooter } from "../components/Modal";
 import Badge from "../components/Badge";
 import EmptyState from "../components/EmptyState";
@@ -14,7 +15,6 @@ import {
   fmt,
   MONTHS,
   MONTHS_SHORT,
-  YEARS,
   currentMonth,
   currentYear,
   cleanNum,
@@ -181,11 +181,8 @@ export default function Allocations() {
     fillFromRoute(e.target.value, Number(form.month), Number(form.year));
 
   // Changing the month or year on a new allocation refills it (B-26)
-  const handlePeriodChange = (field) => (e) => {
-    const value = e.target.value;
-    const month = field === "month" ? Number(value) : Number(form.month);
-    const year = field === "year" ? Number(value) : Number(form.year);
-    setForm((p) => ({ ...p, [field]: value }));
+  const handlePeriodChange = (month, year) => {
+    setForm((p) => ({ ...p, month, year }));
     if (!editing && form.routeId) fillFromRoute(form.routeId, month, year);
   };
 
@@ -990,36 +987,16 @@ export default function Allocations() {
 
       {/* Filters */}
       <div className="toolbar">
-        <select
-          className="input w-36"
-          value={monthF}
-          onChange={(e) => {
-            const v = Number(e.target.value);
-            setMonthF(v);
-            localStorage.setItem("alloc_month", v);
+        <MonthPicker
+          month={monthF}
+          year={yearF}
+          onChange={(m, y) => {
+            setMonthF(m);
+            setYearF(y);
+            localStorage.setItem("alloc_month", m);
+            localStorage.setItem("alloc_year", y);
           }}
-        >
-          {MONTHS.map((m, i) => (
-            <option key={i} value={i}>
-              {m}
-            </option>
-          ))}
-        </select>
-        <select
-          className="input w-24"
-          value={yearF}
-          onChange={(e) => {
-            const v = Number(e.target.value);
-            setYearF(v);
-            localStorage.setItem("alloc_year", v);
-          }}
-        >
-          {YEARS.map((y) => (
-            <option key={y} value={y}>
-              {y}
-            </option>
-          ))}
-        </select>
+        />
 
         {filtered.length > 0 && (
           <div className="w-full sm:w-auto sm:ml-auto flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
@@ -1458,32 +1435,12 @@ export default function Allocations() {
                 </select>
               </FormField>
               <FormField label="Month">
-                <select
-                  className="input"
-                  value={form.month}
-                  onChange={handlePeriodChange("month")}
+                <MonthPicker
+                  month={form.month}
+                  year={form.year}
                   disabled={!!editing && daysLocked}
-                >
-                  {MONTHS.map((m, i) => (
-                    <option key={i} value={i}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
-              <FormField label="Year">
-                <select
-                  className="input"
-                  value={form.year}
-                  onChange={handlePeriodChange("year")}
-                  disabled={!!editing && daysLocked}
-                >
-                  {YEARS.map((y) => (
-                    <option key={y} value={y}>
-                      {y}
-                    </option>
-                  ))}
-                </select>
+                  onChange={handlePeriodChange}
+                />
               </FormField>
             </FormGrid>
 

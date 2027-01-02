@@ -3,16 +3,10 @@ import { toast } from "sonner";
 import { useApp } from "../context/AppContext";
 import { useConfirm } from "../context/ConfirmContext";
 import PageHeader from "../components/PageHeader";
+import MonthPicker from "../components/MonthPicker";
 import EmptyState from "../components/EmptyState";
 import Modal, { FormField, FormGrid, ModalFooter } from "../components/Modal";
-import {
-  MONTHS,
-  YEARS,
-  currentMonth,
-  currentYear,
-  fmt,
-  uid,
-} from "../lib/utils";
+import { MONTHS, currentMonth, currentYear, fmt, uid } from "../lib/utils";
 import {
   accountsSettings,
   expenseCategories,
@@ -473,35 +467,17 @@ export default function Expenses() {
         {/* Filters */}
         <div className="card p-3 space-y-2">
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-2">
-            <select
-              className="input"
-              value={month}
-              onChange={(e) =>
-                setMonth(
-                  e.target.value === "all" ? "all" : Number(e.target.value),
-                )
-              }
-              aria-label="Month"
-            >
-              <option value="all">All months</option>
-              {MONTHS.map((m, i) => (
-                <option key={m} value={i}>
-                  {m}
-                </option>
-              ))}
-            </select>
-            <select
-              className="input"
-              value={year}
-              onChange={(e) => setYear(Number(e.target.value))}
-              aria-label="Year"
-            >
-              {YEARS.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
+            <div className="col-span-2">
+              <MonthPicker
+                allowAll
+                month={month}
+                year={year}
+                onChange={(m, y) => {
+                  setMonth(m);
+                  setYear(y);
+                }}
+              />
+            </div>
             <select
               className="input"
               value={catF}

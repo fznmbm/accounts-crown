@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useApp, DEFAULT_SETTINGS } from "../context/AppContext";
 import { CONFIG } from "../config";
 import PageHeader from "../components/PageHeader";
+import MonthPicker from "../components/MonthPicker";
 import ListEditor from "../components/ListEditor";
 import Modal, { FormField, FormGrid, ModalFooter } from "../components/Modal";
 import { uid, MONTHS } from "../lib/utils";
@@ -499,50 +500,23 @@ export default function Settings() {
               label="Books start"
               hint="First month whose records are kept in this app. Earlier invoices count only for money still to come in — not for profit or checks. Leave blank if you've used the app from the start."
             >
-              {(() => {
-                // Saved as "YYYY-MM". Two dropdowns so every browser shows the
-                // same thing (some show a month box as plain text)
-                const ok = /^\d{4}-\d{2}$/.test(form.booksStart || "");
-                const [by, bm] = ok ? form.booksStart.split("-") : ["", ""];
-                const setBooks = (y, m) =>
+              {/* Saved as "YYYY-MM" */}
+              <MonthPicker
+                clearLabel="Not set"
+                month={
+                  form.booksStart
+                    ? Number(form.booksStart.slice(5, 7)) - 1
+                    : null
+                }
+                year={form.booksStart ? form.booksStart.slice(0, 4) : null}
+                onChange={(m, y) =>
                   setForm((p) => ({
                     ...p,
-                    booksStart: y && m ? `${y}-${m}` : "",
-                  }));
-                const now = new Date().getFullYear();
-                const years = Array.from({ length: 6 }, (_, i) => now - 4 + i);
-                return (
-                  <div className="flex flex-wrap gap-2">
-                    <select
-                      className="input w-36"
-                      value={bm || ""}
-                      onChange={(e) =>
-                        setBooks(by || String(now), e.target.value)
-                      }
-                    >
-                      <option value="">Not set</option>
-                      {MONTHS.map((m, i) => (
-                        <option key={m} value={String(i + 1).padStart(2, "0")}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      className="input w-24"
-                      value={by || ""}
-                      disabled={!bm}
-                      onChange={(e) => setBooks(e.target.value, bm)}
-                    >
-                      {!by && <option value="">—</option>}
-                      {years.map((y) => (
-                        <option key={y} value={String(y)}>
-                          {y}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                );
-              })()}
+                    booksStart:
+                      m == null ? "" : `${y}-${String(m + 1).padStart(2, "0")}`,
+                  }))
+                }
+              />
             </FormField>
           </div>
 
